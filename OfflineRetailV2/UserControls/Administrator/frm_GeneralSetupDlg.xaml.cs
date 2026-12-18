@@ -1889,6 +1889,15 @@ namespace OfflineRetailV2.UserControls.Administrator
                 btnDEMV.Visibility = Visibility.Hidden;
                 tcPayment.SelectedIndex = 9;
             }
+            if (rgPaymentGateway_10.IsChecked == true)
+            {
+                rgPaymentMode_0.Visibility = Visibility.Hidden;
+                rgPaymentMode_1.Visibility = Visibility.Hidden;
+                rgCardEntryMode_0.Visibility = Visibility.Hidden;
+                rgCardEntryMode_1.Visibility = Visibility.Hidden;
+                btnDEMV.Visibility = Visibility.Hidden;
+                tcPayment.SelectedIndex = 10;
+            }
         }
 
         private void ChkOnlineBooking_Checked(object sender, RoutedEventArgs e)
@@ -3971,6 +3980,9 @@ namespace OfflineRetailV2.UserControls.Administrator
             txtXeroAccount5.Text = Settings.XeroCOGSAccountCodePurchase;
             txtXeroAccount6.Text = Settings.XeroCOGSAccountCodeSale;
 
+            LoadSumUpTab();
+            LoadSumUpPayments();
+
             // office info
             txtCompany.Text = Settings.RegCompanyName;
             txtAdd1.Text = Settings.RegAddress1;
@@ -3997,6 +4009,7 @@ namespace OfflineRetailV2.UserControls.Administrator
             if (Settings.ShowPLusButton == 1) chkPlusButton.IsChecked = true;
             if (Settings.ShowPLusButton == 0) chkPlusButton.IsChecked = false;
             chkSubTotalWithQty.IsChecked = Settings.SubTotalWithQty == 1;
+            chkCustomInvoiceNo.IsChecked = Settings.CustomInvoiceNo == 1;
             if (Settings.IsWholesaleActive == 1) chkWholeSaleMode.IsChecked = true;
             chkConsignmentMode.IsChecked = Settings.IsConsignmentActive == 1;
             if (Settings.IsBoardingPassEnabled == 1) isBoardingPassEnable.IsChecked = true;
@@ -4203,6 +4216,7 @@ namespace OfflineRetailV2.UserControls.Administrator
             if (Settings.PaymentGateway == 8) rgPaymentGateway_7.IsChecked = true;
             if (Settings.PaymentGateway == 9) rgPaymentGateway_8.IsChecked = true;
             if (Settings.PaymentGateway == 10) rgPaymentGateway_9.IsChecked = true;
+            if (Settings.PaymentGateway == 11) rgPaymentGateway_10.IsChecked = true;
 
             pay8_XEConnectPath.Text = Settings.EvoConnectFileLocation;
             pay8_Api.Text = Settings.EvoApi;
@@ -4881,6 +4895,7 @@ namespace OfflineRetailV2.UserControls.Administrator
                 objSetup.ShowPlusButton = 1;
             }
             objSetup.SubTotalWithQty = chkSubTotalWithQty.IsChecked == true ? 1 : 0;
+            objSetup.CustomInvoiceNo = chkCustomInvoiceNo.IsChecked == true ? 1 : 0;
             if (chkWholeSaleMode.IsChecked == true)
             {
                 objSetup.IsWholesaleActive = 1;
@@ -5375,6 +5390,7 @@ namespace OfflineRetailV2.UserControls.Administrator
             objSetup.XeroAccountCodeSale = txtXeroAccount4.Text == null ? "" : txtXeroAccount4.Text.Trim();
             objSetup.XeroCOGSAccountCodePurchase = txtXeroAccount5.Text == null ? "" : txtXeroAccount5.Text.Trim();
             objSetup.XeroCOGSAccountCodeSale = txtXeroAccount6.Text == null ? "" : txtXeroAccount6.Text.Trim();
+            FillSumUpSettings(objSetup);
 
             if (pictPhoto.Source != null)
             {
@@ -5395,6 +5411,15 @@ namespace OfflineRetailV2.UserControls.Administrator
             objSetup.Paymentsense_InstallerId = pay9_psinstallerid.Text == null ? "" : pay9_psinstallerid.Text.Trim();
 
             objSetup.ItemExpiryAlertDay = GeneralFunctions.fnInt32(numAlert.Text);
+
+            string strSumUpError = objSetup.PostSumUpSettings();
+            if (strSumUpError != "")
+            {
+                SumUpLog("PostSumUpSettings failed: " + strSumUpError);
+                DocMessage.MsgError("SumUp settings could not be saved." + "\r\n" + strSumUpError);
+                return false;
+            }
+            Settings.LoadSumUpSettings();
 
             strError = objSetup.PostSetupData();
 
@@ -5458,6 +5483,8 @@ namespace OfflineRetailV2.UserControls.Administrator
 
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
+            LoadSumUpTab();
+            LoadSumUpPayments();
 
             txtDBVersion.Text = "DB Version : " + DbDefination.strDbVersion + "  "
                 + "Product Version : " + GeneralFunctions.VersionInfo() + "\n" +
@@ -6414,6 +6441,294 @@ namespace OfflineRetailV2.UserControls.Administrator
             OldTabIndex = 11;
         }
 
+        #region SumUp
+
+        private void TpSumUpList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            OldTabIndex = 12;
+            LoadSumUpPayments();
+        }
+
+        private void ChkSumUpMethod_Checked(object sender, RoutedEventArgs e)
+        {
+            boolControlChanged = true;
+        }
+
+        // Fills the SumUp panel from the saved SumUpInfo row; leaves the form empty when nothing is saved.
+        private void LoadSumUpTab()
+        {
+            try
+            {
+                Settings.LoadSumUpSettings();
+
+                txtSumUpApiKey.Text = Settings.SumUpApiKey;
+                txtSumUpMerchantCode.Text = Settings.SumUpMerchantCode;
+                txtSumUpAffiliateKey.Text = Settings.SumUpAffiliateKey;
+                txtSumUpAppId.Text = Settings.SumUpAppId;
+                txtSumUpCurrency.Text = string.IsNullOrWhiteSpace(Settings.SumUpCurrency) ? "GBP" : Settings.SumUpCurrency;
+                txtSumUpReaderId.Text = Settings.SumUpReaderId;
+                txtSumUpReaderName.Text = Settings.SumUpReaderName;
+                chkSumUpCardForm.IsChecked = Settings.SumUpUseCardForm != "N";
+                chkSumUpSolo.IsChecked = Settings.SumUpUseSoloReader != "N";
+                txtSumUpPairCode.Text = Settings.SumUpPairingCode;
+            }
+            catch (Exception ex)
+            {
+                SumUpLog("LoadSumUpTab failed: " + ex.Message);
+            }
+        }
+
+        // Copies the SumUp panel into the setup object. SumUp is active only when it is the selected gateway and card payment is on.
+        private void FillSumUpSettings(PosDataObject.Setup objSetup)
+        {
+            objSetup.SumUpIsActive = (rgPaymentGateway_10.IsChecked == true && chkPOS7.IsChecked == true) ? "Y" : "N";
+            objSetup.SumUpApiKey = (txtSumUpApiKey.Text ?? "").Trim();
+            objSetup.SumUpMerchantCode = (txtSumUpMerchantCode.Text ?? "").Trim();
+            objSetup.SumUpAffiliateKey = (txtSumUpAffiliateKey.Text ?? "").Trim();
+            objSetup.SumUpAppId = (txtSumUpAppId.Text ?? "").Trim();
+            objSetup.SumUpCurrency = string.IsNullOrWhiteSpace(txtSumUpCurrency.Text) ? "GBP" : txtSumUpCurrency.Text.Trim().ToUpper();
+            objSetup.SumUpReaderId = (txtSumUpReaderId.Text ?? "").Trim();
+            objSetup.SumUpReaderName = (txtSumUpReaderName.Text ?? "").Trim();
+            objSetup.SumUpPairingCode = (txtSumUpPairCode.Text ?? "").Trim();
+            objSetup.SumUpUseCardForm = chkSumUpCardForm.IsChecked == true ? "Y" : "N";
+            objSetup.SumUpUseSoloReader = chkSumUpSolo.IsChecked == true ? "Y" : "N";
+        }
+
+        // Saves everything on the SumUp panel (including the reader and the pairing code) straight to the database.
+        private string SaveSumUpFromForm()
+        {
+            PosDataObject.Setup objSetup = new PosDataObject.Setup();
+            FillSumUpSettings(objSetup);
+            string err = objSetup.PostSumUpSettings();
+            if (err == "") Settings.LoadSumUpSettings();
+            else SumUpLog("SaveSumUpFromForm failed: " + err);
+            return err;
+        }
+
+        private static void SumUpLog(string msg)
+        {
+            try
+            {
+                File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SumUpSave.log"),
+                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + msg + "\r\n");
+            }
+            catch { }
+        }
+
+        private OfflineRetailV2.SumUp.SumUpClient CreateSumUpClient()
+        {
+            string key = (txtSumUpApiKey.Text ?? "").Trim();
+            string merchant = (txtSumUpMerchantCode.Text ?? "").Trim();
+            if (key == "")
+            {
+                DocMessage.MsgEnter("SumUp API Key");
+                return null;
+            }
+            if (merchant == "")
+            {
+                DocMessage.MsgEnter("SumUp Merchant Code");
+                return null;
+            }
+            return new OfflineRetailV2.SumUp.SumUpClient(key, merchant);
+        }
+
+        private async void BtnSumUpTest_Click(object sender, RoutedEventArgs e)
+        {
+            var client = CreateSumUpClient();
+            if (client == null) return;
+
+            btnSumUpTest.IsEnabled = false;
+            try
+            {
+                var readers = await client.ListReadersAsync();
+
+                string strSumUpError = SaveSumUpFromForm();
+                if (strSumUpError != "")
+                {
+                    DocMessage.MsgError("Connected to SumUp, but the settings could not be saved." + "\r\n" + strSumUpError);
+                    return;
+                }
+
+                DocMessage.MsgInformation("Connected to SumUp successfully and settings saved." + "\r\n" + "Readers paired to this merchant: " + readers.Count);
+            }
+            catch (Exception ex)
+            {
+                DocMessage.MsgError("SumUp connection failed." + "\r\n" + ex.Message);
+            }
+            finally
+            {
+                btnSumUpTest.IsEnabled = true;
+            }
+        }
+
+        private async void BtnSumUpPair_Click(object sender, RoutedEventArgs e)
+        {
+            var client = CreateSumUpClient();
+            if (client == null) return;
+
+            string code = (txtSumUpPairCode.Text ?? "").Trim();
+            string name = (txtSumUpReaderName.Text ?? "").Trim();
+            if (code == "")
+            {
+                DocMessage.MsgEnter("Pairing Code");
+                return;
+            }
+            if (name == "")
+            {
+                DocMessage.MsgEnter("Reader Name");
+                return;
+            }
+
+            btnSumUpPair.IsEnabled = false;
+            try
+            {
+                var reader = await client.PairReaderAsync(code, name);
+                txtSumUpReaderId.Text = reader.Id;
+
+                string saveErr = SaveSumUpFromForm();
+                if (saveErr != "")
+                    DocMessage.MsgError("Reader paired (status: " + reader.Status + "), but the settings could not be saved." + "\r\n" + saveErr);
+                else
+                    DocMessage.MsgInformation("Reader paired (status: " + reader.Status + ") and saved.");
+            }
+            catch (Exception ex)
+            {
+                DocMessage.MsgError("Could not pair the reader." + "\r\n" + ex.Message);
+            }
+            finally
+            {
+                btnSumUpPair.IsEnabled = true;
+            }
+        }
+
+        private async void BtnSumUpUnpair_Click(object sender, RoutedEventArgs e)
+        {
+            string readerId = (txtSumUpReaderId.Text ?? "").Trim();
+            if (readerId == "")
+            {
+                DocMessage.MsgInformation("No reader is paired.");
+                return;
+            }
+            var client = CreateSumUpClient();
+            if (client == null) return;
+
+            btnSumUpUnpair.IsEnabled = false;
+            try
+            {
+                await client.DeleteReaderAsync(readerId);
+                txtSumUpReaderId.Text = "";
+                txtSumUpPairCode.Text = "";
+
+                string saveErr = SaveSumUpFromForm();
+                if (saveErr != "")
+                    DocMessage.MsgError("Reader removed from SumUp, but the settings could not be saved." + "\r\n" + saveErr);
+                else
+                    DocMessage.MsgInformation("Reader removed from SumUp and saved.");
+            }
+            catch (Exception ex)
+            {
+                DocMessage.MsgError("Could not remove the reader." + "\r\n" + ex.Message);
+            }
+            finally
+            {
+                btnSumUpUnpair.IsEnabled = true;
+            }
+        }
+
+        private void LoadSumUpPayments()
+        {
+            try
+            {
+                grdSumUpPayments.ItemsSource = OfflineRetailV2.SumUp.SumUpPaymentStore.Fetch();
+            }
+            catch (Exception ex)
+            {
+                SumUpLog("LoadSumUpPayments failed: " + ex.Message);
+            }
+        }
+
+        // Opens the sandbox pay form for the selected checkout so it can be paid with a SumUp test card.
+        private void BtnSumUpPayForm_Click(object sender, RoutedEventArgs e)
+        {
+            DataRowView row = grdSumUpPayments.GetFocusedRow() as DataRowView;
+            if (row == null)
+            {
+                DocMessage.MsgInformation("Select a row first.");
+                return;
+            }
+            string checkoutId = row["CheckoutId"].ToString();
+            if (checkoutId == "")
+            {
+                DocMessage.MsgInformation("This row has no SumUp checkout.");
+                return;
+            }
+            if (row["Status"].ToString() == "PAID")
+            {
+                DocMessage.MsgInformation("This checkout is already paid.");
+                return;
+            }
+            OfflineRetailV2.SumUp.SumUpPayDialog.Show(this, Convert.ToInt32(row["ID"]), checkoutId,
+                row["CheckoutReference"].ToString(), Convert.ToDecimal(row["Amount"]), row["Currency"].ToString(),
+                row["PayUrl"].ToString(), () => LoadSumUpPayments());
+        }
+
+        // Opens SumUp's hosted payment page for the selected checkout.
+        private void BtnSumUpOpenPay_Click(object sender, RoutedEventArgs e)
+        {
+            DataRowView row = grdSumUpPayments.GetFocusedRow() as DataRowView;
+            if (row == null)
+            {
+                DocMessage.MsgInformation("Select a row first.");
+                return;
+            }
+            string url = row["PayUrl"].ToString();
+            if (url == "")
+            {
+                DocMessage.MsgInformation("This checkout has no payment page.");
+                return;
+            }
+            try { Process.Start(url); }
+            catch (Exception ex) { DocMessage.MsgError("Could not open the payment page." + "\r\n" + ex.Message); }
+        }
+
+        // Re-checks the status of PENDING checkouts with SumUp, then reloads the list.
+        private async void BtnSumUpRefresh_Click(object sender, RoutedEventArgs e)
+        {
+            btnSumUpRefresh.IsEnabled = false;
+            try
+            {
+                Settings.LoadSumUpSettings();
+                if (Settings.SumUpApiKey != "" && Settings.SumUpMerchantCode != "")
+                {
+                    var client = new OfflineRetailV2.SumUp.SumUpClient(Settings.SumUpApiKey, Settings.SumUpMerchantCode);
+                    DataTable dt = OfflineRetailV2.SumUp.SumUpPaymentStore.Fetch();
+                    foreach (DataRow dr in dt.Rows)
+                    {
+                        string status = dr["Status"].ToString();
+                        string checkoutId = dr["CheckoutId"].ToString();
+                        if (checkoutId == "" || status != "PENDING") continue;
+                        try
+                        {
+                            var co = await client.GetCheckoutAsync(checkoutId);
+                            if (co.Status != "" && co.Status != status)
+                                OfflineRetailV2.SumUp.SumUpPaymentStore.UpdateStatus(Convert.ToInt32(dr["ID"]), co.Status, co.TransactionCode);
+                        }
+                        catch (Exception ex)
+                        {
+                            SumUpLog("Refresh status failed for " + checkoutId + ": " + ex.Message);
+                        }
+                    }
+                }
+                LoadSumUpPayments();
+            }
+            finally
+            {
+                btnSumUpRefresh.IsEnabled = true;
+            }
+        }
+
+        #endregion
+
         private bool IsValidDefaultService()
         {
             string stype = "";
@@ -7047,6 +7362,27 @@ namespace OfflineRetailV2.UserControls.Administrator
                         {
                             Dispatcher.BeginInvoke(new System.Action(() => { GeneralFunctions.SetFocus(pay10_teyaEmail); }), System.Windows.Threading.DispatcherPriority.Render);
                         }
+                        return false;
+                    }
+                }
+                else if (rgPaymentGateway_10.IsChecked == true)
+                {
+                    if ((txtSumUpApiKey.Text ?? "").Trim() == "")
+                    {
+                        DocMessage.MsgEnter("SumUp API Key");
+                        tcSetup.SelectedIndex = 3;
+                        return false;
+                    }
+                    if ((txtSumUpMerchantCode.Text ?? "").Trim() == "")
+                    {
+                        DocMessage.MsgEnter("SumUp Merchant Code");
+                        tcSetup.SelectedIndex = 3;
+                        return false;
+                    }
+                    if ((chkSumUpCardForm.IsChecked != true) && (chkSumUpSolo.IsChecked != true))
+                    {
+                        DocMessage.MsgInformation("Please turn on at least one SumUp payment method: Card details or Solo card reader.");
+                        tcSetup.SelectedIndex = 3;
                         return false;
                     }
                 }
@@ -7787,6 +8123,7 @@ namespace OfflineRetailV2.UserControls.Administrator
             if (rgPaymentGateway_7.IsChecked == true) objLsetup.ParamValue = "8";
             if (rgPaymentGateway_8.IsChecked == true) objLsetup.ParamValue = "9";
             if (rgPaymentGateway_9.IsChecked == true) objLsetup.ParamValue = "10";
+            if (rgPaymentGateway_10.IsChecked == true) objLsetup.ParamValue = "11";
             objLsetup.LoginUserID = SystemVariables.CurrentUserID;
             if (intCount == 0)
             {
@@ -9720,6 +10057,7 @@ namespace OfflineRetailV2.UserControls.Administrator
                     Settings.ConvenienceTenderOrder = GeneralFunctions.SerializeConvenienceTenderOrder(dtblConvenienceTenders);
                     Settings.ShowPLusButton = chkPlusButton.IsChecked == true ? 1 : 0;
                     Settings.SubTotalWithQty = chkSubTotalWithQty.IsChecked == true ? 1 : 0;
+                    Settings.CustomInvoiceNo = chkCustomInvoiceNo.IsChecked == true ? 1 : 0;
 
                     AppEvents.RaiseWholesaleModeChanged();
                     AppEvents.RaiseBoardingPassModeChanged();

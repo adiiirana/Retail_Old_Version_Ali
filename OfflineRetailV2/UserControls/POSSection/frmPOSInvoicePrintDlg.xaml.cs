@@ -357,10 +357,50 @@ namespace OfflineRetailV2.UserControls.POSSection
             set { intPaidOutTranNo = value; }
         }
 
+        private string shownInvoiceNo = "";
+
         public int InvNo
         {
             get { return intInvNo; }
-            set { intInvNo = value; }
+            set
+            {
+                intInvNo = value;
+                shownInvoiceNo = "";
+                if (intInvNo <= 0) return;
+                try
+                {
+                    PosDataObject.POS objpos = new PosDataObject.POS();
+                    objpos.Connection = SystemVariables.Conn;
+                    shownInvoiceNo = objpos.FetchCustomeInvoiceNo(intInvNo);
+                }
+                catch
+                {
+                    shownInvoiceNo = intInvNo.ToString();
+                }
+            }
+        }
+
+        // Number printed on the receipt. CustomeInvoiceNo when it is set, otherwise the invoice id.
+        private string ReceiptNo()
+        {
+            if (!string.IsNullOrWhiteSpace(shownInvoiceNo)) return shownInvoiceNo;
+            return intInvNo.ToString();
+        }
+
+        private string ShownInvoice(int invoiceId)
+        {
+            if (invoiceId <= 0) return invoiceId.ToString();
+            if (invoiceId == intInvNo && !string.IsNullOrWhiteSpace(shownInvoiceNo)) return shownInvoiceNo;
+            try
+            {
+                PosDataObject.POS objpos = new PosDataObject.POS();
+                objpos.Connection = SystemVariables.Conn;
+                return objpos.FetchCustomeInvoiceNo(invoiceId);
+            }
+            catch
+            {
+                return invoiceId.ToString();
+            }
         }
 
         public int TradeInvNo
@@ -2641,11 +2681,11 @@ namespace OfflineRetailV2.UserControls.POSSection
         //        || (strPrintType == "Return Rent Item") || (strPrintType == "Suspend Receipt")
         //        || (strPrintType == "WorkOrder"))
         //    {
-        //        barcd.EditValue = intInvNo.ToString();
-        //        barcd_run.EditValue = intInvNo.ToString();
-        //        barcd_run_p.EditValue = intInvNo.ToString();
-        //        barcd_run_p1.EditValue = intInvNo.ToString();
-        //        barcd_run_p2.EditValue = intInvNo.ToString();
+        //        barcd.EditValue = ReceiptNo();
+        //        barcd_run.EditValue = ReceiptNo();
+        //        barcd_run_p.EditValue = ReceiptNo();
+        //        barcd_run_p1.EditValue = ReceiptNo();
+        //        barcd_run_p2.EditValue = ReceiptNo();
         //    }
 
         //    if (strPrintType == "Layaway")
@@ -2991,7 +3031,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                 strPrintType == "Return Rent Item" || strPrintType == "Suspend Receipt" ||
                 strPrintType == "WorkOrder")
             {
-                string invVal = intInvNo.ToString();
+                string invVal = ReceiptNo();
                 barcd.EditValue = invVal;
                 barcd_run.EditValue = invVal;
                 barcd_run_p.EditValue = invVal;
@@ -3255,7 +3295,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                 // --- STEP 3: Post-Calculation UI Updates ---
 
                 // Update Barcode Values (Must happen on UI Thread)
-                string barcodeValue = intInvNo.ToString();
+                string barcodeValue = ReceiptNo();
                 if (strPrintType == "Layaway" && dtblLayawayDtbl.Rows.Count > 0)
                 {
                     barcodeValue = dtblLayawayDtbl.Rows[0]["LAYAWAYNO"].ToString();
@@ -3623,11 +3663,11 @@ namespace OfflineRetailV2.UserControls.POSSection
         //        || (strPrintType == "Return Rent Item") || (strPrintType == "Suspend Receipt")
         //        || (strPrintType == "WorkOrder"))
         //    {
-        //        barcd.EditValue = intInvNo.ToString();
-        //        barcd_run.EditValue = intInvNo.ToString();
-        //        barcd_run_p.EditValue = intInvNo.ToString();
-        //        barcd_run_p1.EditValue = intInvNo.ToString();
-        //        barcd_run_p2.EditValue = intInvNo.ToString();
+        //        barcd.EditValue = ReceiptNo();
+        //        barcd_run.EditValue = ReceiptNo();
+        //        barcd_run_p.EditValue = ReceiptNo();
+        //        barcd_run_p1.EditValue = ReceiptNo();
+        //        barcd_run_p2.EditValue = ReceiptNo();
         //    }
 
         //    if (strPrintType == "Layaway")
@@ -3935,9 +3975,9 @@ namespace OfflineRetailV2.UserControls.POSSection
             }
             if ((this.strPrintType == "Invoice" || this.strPrintType == "Reprint Receipt" || this.strPrintType == "Reprint Layaway" || this.strPrintType == "Repair In" || this.strPrintType == "Repair Deliver" || this.strPrintType == "Rent Issue" || this.strPrintType == "Return Rent Item" || this.strPrintType == "Suspend Receipt" ? true : this.strPrintType == "WorkOrder"))
             {
-                this.barcd.EditValue = this.intInvNo.ToString();
-                this.barcd_run.EditValue = this.intInvNo.ToString();
-                this.barcd_run_p.EditValue = this.intInvNo.ToString();
+                this.barcd.EditValue = this.ReceiptNo();
+                this.barcd_run.EditValue = this.ReceiptNo();
+                this.barcd_run_p.EditValue = this.ReceiptNo();
             }
             if (this.strPrintType == "Layaway")
             {
@@ -5140,7 +5180,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                     dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
 
-                    dtblstrm.Rows.Add(new object[] { "Payment Ref ID", "", intInvNo.ToString(), "" });
+                    dtblstrm.Rows.Add(new object[] { "Payment Ref ID", "", ReceiptNo(), "" });
 
 
                     dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
@@ -5531,7 +5571,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                 if (Settings.POSCardPayment == "Y")
                                 {
 
-                                    dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", intInvNo.ToString() });
+                                    dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", ReceiptNo() });
 
                                     dtblstrm.Rows.Add(new object[] { Properties.Resources.ACT + "#  :", "", strCardNum });
 
@@ -5904,7 +5944,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                     dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
 
-                    dtblstrm.Rows.Add(new object[] { "Payment Ref ID", "", intInvNo.ToString(), "" });
+                    dtblstrm.Rows.Add(new object[] { "Payment Ref ID", "", ReceiptNo(), "" });
 
 
                     dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
@@ -6299,7 +6339,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                     dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
 
-                    dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", intInvNo.ToString(), "" });
+                    dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", ReceiptNo(), "" });
 
                     dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
 
@@ -6766,7 +6806,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                     dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
 
-                    dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", intInvNo.ToString(), "" });
+                    dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", ReceiptNo(), "" });
 
                     dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
 
@@ -7371,7 +7411,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (Settings.POSCardPayment == "Y")
                             {
-                                dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", intInvNo.ToString() });
+                                dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", ReceiptNo() });
                                 dtblstrm.Rows.Add(new object[] { Properties.Resources.ACT + "#  :", "", strCardNum });
                                 dtblstrm.Rows.Add(new object[] { Properties.Resources.CARD + "  :", "", strCardLogo });
 
@@ -7737,9 +7777,9 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                     dtblstrm.Rows.Add(new object[] { "", "", Properties.Resources.Rent___Return, "" });
                     dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
-                    dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", intInvNo.ToString(), "" });
+                    dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", ReceiptNo(), "" });
                     dtblstrm.Rows.Add(new object[] { "", "", "", "" });
-                    dtblstrm.Rows.Add(new object[] { "Ref. Invoice # ", "", intRentParent.ToString(), "" });
+                    dtblstrm.Rows.Add(new object[] { "Ref. Invoice # ", "", ShownInvoice(intRentParent), "" });
                     dtblstrm.Rows.Add(new object[] { "", "", "", "" });
                     dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
 
@@ -8379,7 +8419,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                     dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
 
-                    dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", intInvNo.ToString(), "" });
+                    dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", ReceiptNo(), "" });
 
                     dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
 
@@ -8963,7 +9003,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                             {
                                 dtblstrm.Rows.Add(new object[] { Properties.Resources.MERCH_ID + " :", "", strMercuryMerchantID });
                             }
-                            dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", intInvNo.ToString() });
+                            dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", ReceiptNo() });
 
                             dtblstrm.Rows.Add(new object[] { Properties.Resources.ACT + "#  :", "", strCardNum });
 
@@ -9270,11 +9310,11 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                     dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
 
-                    dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", intInvNo.ToString(), "" });
+                    dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", ReceiptNo(), "" });
 
                     dtblstrm.Rows.Add(new object[] { "", "", "", "" });
 
-                    dtblstrm.Rows.Add(new object[] { "Ref. Invoice #", "", ParentID.ToString(), "" });
+                    dtblstrm.Rows.Add(new object[] { "Ref. Invoice #", "", ShownInvoice(ParentID), "" });
 
                     dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
 
@@ -9852,7 +9892,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (Settings.POSCardPayment == "Y")
                             {
-                                dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", intInvNo.ToString() });
+                                dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", ReceiptNo() });
 
                                 dtblstrm.Rows.Add(new object[] { Properties.Resources.ACT + "#  :", "", strCardNum });
 
@@ -10320,7 +10360,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                     else
                     {
                         prndtblINV = FetchInvHeader();
-                        receiptNumber = intInvNo.ToString();
+                        receiptNumber = ReceiptNo();
                     }
                     foreach (DataRow dr in prndtblINV.Rows)
                     {
@@ -11364,7 +11404,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                 if (Settings.POSCardPayment == "Y")
                                 {
 
-                                    dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", intInvNo.ToString() });
+                                    dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", ReceiptNo() });
 
                                     dtblstrm.Rows.Add(new object[] { Properties.Resources.ACT + "#  :", "", strCardNum });
 
@@ -13432,7 +13472,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                     dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx" });
 
-                    dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", intInvNo.ToString() });
+                    dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", ReceiptNo() });
 
                     dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx" });
 
@@ -14073,7 +14113,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                 if (Settings.POSCardPayment == "Y")
                                 {
 
-                                    dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", intInvNo.ToString() });
+                                    dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", ReceiptNo() });
 
                                     dtblstrm.Rows.Add(new object[] { Properties.Resources.ACT + "#  :", "", strCardNum });
 
@@ -14813,7 +14853,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                             if (Settings.POSCardPayment == "Y")
                             {
 
-                                dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", intInvNo.ToString() });
+                                dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", ReceiptNo() });
 
                                 dtblstrm.Rows.Add(new object[] { Properties.Resources.ACT + "#  :", "", strCardNum });
 
@@ -15830,7 +15870,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                     dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx" });
 
-                    dtblstrm.Rows.Add(new object[] { Properties.Resources.Work_Order_Number, "", intInvNo.ToString() });
+                    dtblstrm.Rows.Add(new object[] { Properties.Resources.Work_Order_Number, "", ReceiptNo() });
 
                     dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx" });
 
@@ -16187,7 +16227,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                         dtblstrm.Rows.Add(new object[] { "", "", "", "logo" });
                     }
 
-                    //dtblstrm.Rows.Add(new object[] { "Suspended Tran # : " + intInvNo.ToString() , "", "" });
+                    //dtblstrm.Rows.Add(new object[] { "Suspended Tran # : " + ReceiptNo() , "", "" });
 
                     // -----------------  Receipt Header ---------------
 
@@ -16371,7 +16411,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                     prndtblINV.Dispose();
 
                     dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx" });
-                    dtblstrm.Rows.Add(new object[] { Properties.Resources.Suspended__, "", intInvNo.ToString() });
+                    dtblstrm.Rows.Add(new object[] { Properties.Resources.Suspended__, "", ReceiptNo() });
                     dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx" });
 
                     if (strCustCompany != "")
@@ -16773,7 +16813,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                     dtblstrm.Rows.Add(new object[] { "barcode", "barcode", "barcode" });
 
                     //dtblstrm.Rows.Add(new object[] { "", "", "" });
-                    //dtblstrm.Rows.Add(new object[] { "Suspended Tran # : " + intInvNo.ToString(), "", "" });
+                    //dtblstrm.Rows.Add(new object[] { "Suspended Tran # : " + ReceiptNo(), "", "" });
                 }
 
 
@@ -19172,7 +19212,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Receipt Number")
                             {
-                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
                             if (dr["GroupName"].ToString() == "Customer Company")
@@ -20339,7 +20379,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                     if (Settings.POSCardPayment == "Y")
                                     {
 
-                                        dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "# :" + intInvNo.ToString(), "", "", "", "Y", pval });
+                                        dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "# :" + ReceiptNo(), "", "", "", "Y", pval });
 
                                         dtblstrm.Rows.Add(new object[] { Properties.Resources.ACT + "# :" + strCardNum, "", "", "", "Y", pval });
 
@@ -20471,7 +20511,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Receipt Number")
                             {
-                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
                             if (dr["GroupName"].ToString() == "Customer Company")
@@ -21370,7 +21410,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Reference Invoice Number")
                             {
-                                dtblstrm.Rows.Add(new object[] { "Ref. Invoice # " + intRentParent.ToString(), "", "", "", "Y", pval });
+                                dtblstrm.Rows.Add(new object[] { "Ref. Invoice # " + ShownInvoice(intRentParent), "", "", "", "Y", pval });
 
                             }
 
@@ -21411,7 +21451,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Receipt Number")
                             {
-                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
                             if (dr["GroupName"].ToString() == "Customer Company")
@@ -22418,7 +22458,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                     if (Settings.POSCardPayment == "Y")
                                     {
 
-                                        dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "# :" + intInvNo.ToString(), "", "", "", "Y", pval });
+                                        dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "# :" + ReceiptNo(), "", "", "", "Y", pval });
 
                                         dtblstrm.Rows.Add(new object[] { Properties.Resources.ACT + "# :" + strCardNum, "", "", "", "Y", pval });
 
@@ -22768,7 +22808,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Receipt Number")
                             {
-                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
                             if (dr["GroupName"].ToString() == "Customer Company")
@@ -23800,7 +23840,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                     if (Settings.POSCardPayment == "Y")
                                     {
 
-                                        dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "# :" + intInvNo.ToString(), "", "", "", "Y", pval });
+                                        dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "# :" + ReceiptNo(), "", "", "", "Y", pval });
 
                                         dtblstrm.Rows.Add(new object[] { Properties.Resources.ACT + "# :" + strCardNum, "", "", "", "Y", pval });
 
@@ -24184,7 +24224,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Reference Invoice Number")
                             {
-                                dtblstrm.Rows.Add(new object[] { "Ref. Invoice# " + ParentID.ToString(), "", "", "", "Y", pval });
+                                dtblstrm.Rows.Add(new object[] { "Ref. Invoice# " + ShownInvoice(ParentID), "", "", "", "Y", pval });
 
                             }
 
@@ -24234,7 +24274,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Receipt Number")
                             {
-                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
                             if (dr["GroupName"].ToString() == "Customer Company")
@@ -25566,7 +25606,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                         if (Settings.POSCardPayment == "Y")
                                         {
 
-                                            dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "# :" + intInvNo.ToString(), "", "", "", "Y", pval });
+                                            dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "# :" + ReceiptNo(), "", "", "", "Y", pval });
 
                                             dtblstrm.Rows.Add(new object[] { Properties.Resources.ACT + "# :" + strCardNum, "", "", "", "Y", pval });
 
@@ -25640,7 +25680,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Receipt Number")
                             {
-                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
                             if (dr["GroupName"].ToString() == "Customer Company")
@@ -26520,7 +26560,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                 if (Settings.POSCardPayment == "Y")
                                 {
 
-                                    dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "#  :" + intInvNo.ToString(), "", "", "", "Y", pval });
+                                    dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "#  :" + ReceiptNo(), "", "", "", "Y", pval });
 
                                     dtblstrm.Rows.Add(new object[] { Properties.Resources.ACT + "#  :" + strCardNum, "", "", "", "Y", pval });
 
@@ -27591,7 +27631,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Receipt Number")
                             {
-                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
                             if (dr["GroupName"].ToString() == "Customer Company")
@@ -28183,7 +28223,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Work Order Number")
                             {
-                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Work_Order_Number + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Work_Order_Number + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
                             if (dr["GroupName"].ToString() == "Work Order Date")
@@ -28203,7 +28243,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Receipt Number")
                             {
-                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
                             if (dr["GroupName"].ToString() == "Customer Company")
@@ -28933,7 +28973,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Suspended Number")
                             {
-                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Suspended__ + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Suspended__ + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
                             if (dr["GroupName"].ToString() == "Customer Company")
@@ -31422,7 +31462,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Receipt Number")
                             {
-                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
 
@@ -31629,7 +31669,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Receipt Number")
                             {
-                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
 
@@ -31835,7 +31875,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Receipt Number")
                             {
-                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
 
@@ -32009,7 +32049,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Receipt Number")
                             {
-                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
 
@@ -32154,7 +32194,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Receipt Number")
                             {
-                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
 
@@ -32364,7 +32404,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Receipt Number")
                             {
-                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
 
@@ -32445,7 +32485,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                     else
                     {
                         prndtblINV = FetchInvHeader();
-                        receiptNumber = intInvNo.ToString();
+                        receiptNumber = ReceiptNo();
                     }
                     foreach (DataRow dr in prndtblINV.Rows)
                     {
@@ -33042,7 +33082,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                 if (Settings.POSCardPayment == "Y")
                                 {
 
-                                    dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", intInvNo.ToString() });
+                                    dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", ReceiptNo() });
 
                                     dtblstrm.Rows.Add(new object[] { Properties.Resources.ACT + "#  :", "", strCardNum });
 
@@ -33108,7 +33148,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                     if (Settings.POSCardPayment == "Y")
                                     {
 
-                                        dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "# :" + intInvNo.ToString(), "", "", "", "Y", pval });
+                                        dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "# :" + ReceiptNo(), "", "", "", "Y", pval });
 
                                         dtblstrm.Rows.Add(new object[] { Properties.Resources.ACT + "# :" + strCardNum, "", "", "", "Y", pval });
 
@@ -34288,7 +34328,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                     if (Settings.POSCardPayment == "Y")
                                     {
 
-                                        dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "# :" + intInvNo.ToString(), "", "", "", "Y", pval });
+                                        dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "# :" + ReceiptNo(), "", "", "", "Y", pval });
 
                                         dtblstrm.Rows.Add(new object[] { Properties.Resources.ACT + "# :" + strCardNum, "", "", "", "Y", pval });
 
@@ -35073,7 +35113,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                 if (Settings.POSCardPayment == "Y")
                                 {
 
-                                    dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", intInvNo.ToString() });
+                                    dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", ReceiptNo() });
 
                                     dtblstrm.Rows.Add(new object[] { Properties.Resources.ACT + "#  :", "", strCardNum });
 
@@ -35583,7 +35623,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                     if (Settings.POSCardPayment == "Y")
                                     {
 
-                                        dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "# :" + intInvNo.ToString(), "", "", "", "Y", pval });
+                                        dtblstrm.Rows.Add(new object[] { Properties.Resources.REF + "# :" + ReceiptNo(), "", "", "", "Y", pval });
 
                                         dtblstrm.Rows.Add(new object[] { Properties.Resources.ACT + "# :" + strCardNum, "", "", "", "Y", pval });
 
@@ -35716,7 +35756,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Payment Ref ID")
                             {
-                                dtblstrm.Rows.Add(new object[] { "Payment Ref ID" + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm.Rows.Add(new object[] { "Payment Ref ID" + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
 
@@ -36080,7 +36120,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                 }
                 prndtblINV.Dispose();
                 this.dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
-                this.dtblstrm.Rows.Add(new object[] { OfflineRetailV2.Properties.Resources.Receipt_Number, "", this.intInvNo.ToString(), "" });
+                this.dtblstrm.Rows.Add(new object[] { OfflineRetailV2.Properties.Resources.Receipt_Number, "", this.ReceiptNo(), "" });
                 this.dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
                 if (strCustCompany != "")
                 {
@@ -36471,7 +36511,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                 prndtblINV.Dispose();
                 this.dtblstrm.Rows.Add(new object[] { "", "", OfflineRetailV2.Properties.Resources.Rent___Issue, "" });
                 this.dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
-                this.dtblstrm.Rows.Add(new object[] { OfflineRetailV2.Properties.Resources.Receipt_Number, "", this.intInvNo.ToString(), "" });
+                this.dtblstrm.Rows.Add(new object[] { OfflineRetailV2.Properties.Resources.Receipt_Number, "", this.ReceiptNo(), "" });
                 this.dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
                 if (strCustCompany != "")
                 {
@@ -37041,7 +37081,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                         this.strApprovedAmt = drcc["RefCardAuthAmount"].ToString();
                         if (OfflineRetailV2.Data.Settings.POSCardPayment == "Y")
                         {
-                            this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.REF, "#  :"), "", this.intInvNo.ToString() });
+                            this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.REF, "#  :"), "", this.ReceiptNo() });
                             this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.ACT, "#  :"), "", this.strCardNum });
                             this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.CARD, "  :"), "", this.strCardLogo });
                             this.dtblstrm.Rows.Add(new object[] { "", "", "" });
@@ -37349,9 +37389,9 @@ namespace OfflineRetailV2.UserControls.POSSection
                 prndtblINV.Dispose();
                 this.dtblstrm.Rows.Add(new object[] { "", "", OfflineRetailV2.Properties.Resources.Rent___Return, "" });
                 this.dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
-                this.dtblstrm.Rows.Add(new object[] { OfflineRetailV2.Properties.Resources.Receipt_Number, "", this.intInvNo.ToString(), "" });
+                this.dtblstrm.Rows.Add(new object[] { OfflineRetailV2.Properties.Resources.Receipt_Number, "", this.ReceiptNo(), "" });
                 this.dtblstrm.Rows.Add(new object[] { "", "", "", "" });
-                this.dtblstrm.Rows.Add(new object[] { "Ref. Invoice # ", "", intRentParent.ToString(), "" });
+                this.dtblstrm.Rows.Add(new object[] { "Ref. Invoice # ", "", ShownInvoice(intRentParent), "" });
                 this.dtblstrm.Rows.Add(new object[] { "", "", "", "" });
                 this.dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
                 if (strCustCompany != "")
@@ -37927,7 +37967,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                 this.intWO = this.FetchWorkorderNo();
                 this.dtblstrm.Rows.Add(new object[] { OfflineRetailV2.Properties.Resources.Repair, "", OfflineRetailV2.Properties.Resources.Issue, "" });
                 this.dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
-                this.dtblstrm.Rows.Add(new object[] { OfflineRetailV2.Properties.Resources.Receipt_Number, "", this.intInvNo.ToString(), "" });
+                this.dtblstrm.Rows.Add(new object[] { OfflineRetailV2.Properties.Resources.Receipt_Number, "", this.ReceiptNo(), "" });
                 this.dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
                 if (rpInDate != "")
                 {
@@ -38454,7 +38494,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                         {
                             this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.MERCH_ID, " :"), "", this.strMercuryMerchantID });
                         }
-                        this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.REF, "#  :"), "", this.intInvNo.ToString() });
+                        this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.REF, "#  :"), "", this.ReceiptNo() });
                         this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.ACT, "#  :"), "", this.strCardNum });
                         this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.CARD, "  :"), "", this.strCardLogo });
                         this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.ENTRY, "  :"), "", this.strCardEntry });
@@ -38701,9 +38741,9 @@ namespace OfflineRetailV2.UserControls.POSSection
                 this.intWO = this.FetchWorkorderNo();
                 this.dtblstrm.Rows.Add(new object[] { OfflineRetailV2.Properties.Resources.Repair, "", OfflineRetailV2.Properties.Resources.Deliver, "" });
                 this.dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
-                this.dtblstrm.Rows.Add(new object[] { OfflineRetailV2.Properties.Resources.Receipt_Number, "", this.intInvNo.ToString(), "" });
+                this.dtblstrm.Rows.Add(new object[] { OfflineRetailV2.Properties.Resources.Receipt_Number, "", this.ReceiptNo(), "" });
                 this.dtblstrm.Rows.Add(new object[] { "", "", "", "" });
-                this.dtblstrm.Rows.Add(new object[] { "Ref. Invoice #", "", ParentID.ToString(), "" });
+                this.dtblstrm.Rows.Add(new object[] { "Ref. Invoice #", "", ShownInvoice(ParentID), "" });
                 this.dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
                 if (strCustCompany != "")
                 {
@@ -39247,7 +39287,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                         this.strApprovedAmt = drcc["RefCardAuthAmount"].ToString();
                         if (OfflineRetailV2.Data.Settings.POSCardPayment == "Y")
                         {
-                            this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.REF, "#  :"), "", this.intInvNo.ToString() });
+                            this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.REF, "#  :"), "", this.ReceiptNo() });
                             this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.ACT, "#  :"), "", this.strCardNum });
                             this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.CARD, "  :"), "", this.strCardLogo });
                             this.dtblstrm.Rows.Add(new object[] { "", "", "" });
@@ -39664,7 +39704,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                     }
                 }
                 this.dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
-                this.dtblstrm.Rows.Add(new object[] { OfflineRetailV2.Properties.Resources.Receipt_Number, "", this.intInvNo.ToString(), "" });
+                this.dtblstrm.Rows.Add(new object[] { OfflineRetailV2.Properties.Resources.Receipt_Number, "", this.ReceiptNo(), "" });
                 this.dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
                 if (strCustCompany != "")
                 {
@@ -40383,7 +40423,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                         this.strApprovedAmt = drcc["RefCardAuthAmount"].ToString();
                         if (OfflineRetailV2.Data.Settings.POSCardPayment == "Y")
                         {
-                            this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.REF, "#  :"), "", this.intInvNo.ToString() });
+                            this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.REF, "#  :"), "", this.ReceiptNo() });
                             this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.ACT, "#  :"), "", this.strCardNum });
                             this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.CARD, "  :"), "", this.strCardLogo });
                             this.dtblstrm.Rows.Add(new object[] { "", "", "" });
@@ -41941,7 +41981,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                     dataRowCollection6.Add(date1);
                 }
                 this.dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx" });
-                this.dtblstrm.Rows.Add(new object[] { OfflineRetailV2.Properties.Resources.Receipt_Number, "", this.intInvNo.ToString() });
+                this.dtblstrm.Rows.Add(new object[] { OfflineRetailV2.Properties.Resources.Receipt_Number, "", this.ReceiptNo() });
                 this.dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx" });
                 if (strCustCompany != "")
                 {
@@ -42537,7 +42577,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                             string voidRef = drcc["Reference"].ToString();
                             if (OfflineRetailV2.Data.Settings.POSCardPayment == "Y")
                             {
-                                this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.REF, "#  :"), "", this.intInvNo.ToString() });
+                                this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.REF, "#  :"), "", this.ReceiptNo() });
                                 this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.ACT, "#  :"), "", this.strCardNum });
                                 this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.CARD, "  :"), "", this.strCardLogo });
                                 this.dtblstrm.Rows.Add(new object[] { "", "", "" });
@@ -43242,7 +43282,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                         this.strApprovedAmt = drcc["RefCardAuthAmount"].ToString();
                         if (OfflineRetailV2.Data.Settings.POSCardPayment == "Y")
                         {
-                            this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.REF, "#  :"), "", this.intInvNo.ToString() });
+                            this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.REF, "#  :"), "", this.ReceiptNo() });
                             this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.ACT, "#  :"), "", this.strCardNum });
                             this.dtblstrm.Rows.Add(new object[] { string.Concat(OfflineRetailV2.Properties.Resources.CARD, "  :"), "", this.strCardLogo });
                             this.dtblstrm.Rows.Add(new object[] { "", "", "" });
@@ -44081,7 +44121,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                 }
                 prndtblINV.Dispose();
                 this.dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx" });
-                this.dtblstrm.Rows.Add(new object[] { OfflineRetailV2.Properties.Resources.Work_Order_Number, "", this.intInvNo.ToString() });
+                this.dtblstrm.Rows.Add(new object[] { OfflineRetailV2.Properties.Resources.Work_Order_Number, "", this.ReceiptNo() });
                 this.dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx" });
                 if (strCustCompany != "")
                 {
@@ -44539,7 +44579,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                 }
                 prndtblINV.Dispose();
                 this.dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx" });
-                this.dtblstrm.Rows.Add(new object[] { OfflineRetailV2.Properties.Resources.Suspended__, "", this.intInvNo.ToString() });
+                this.dtblstrm.Rows.Add(new object[] { OfflineRetailV2.Properties.Resources.Suspended__, "", this.ReceiptNo() });
                 this.dtblstrm.Rows.Add(new object[] { "xxx", "xxx", "xxx" });
                 if (strCustCompany != "")
                 {
@@ -46991,7 +47031,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                     dtblstrm1.Rows.Add(new object[] { "xxx", "xxx", "xxx" });
 
-                    dtblstrm1.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", intInvNo.ToString() });
+                    dtblstrm1.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", ReceiptNo() });
 
 
                     dtblstrm1.Rows.Add(new object[] { "xxx", "xxx", "xxx" });
@@ -47574,7 +47614,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                             if (Settings.POSCardPayment == "Y")
                             {
 
-                                dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", intInvNo.ToString() });
+                                dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", ReceiptNo() });
 
                                 dtblstrm1.Rows.Add(new object[] { Properties.Resources.ACT + "#  :", "", strCardNum });
 
@@ -47965,7 +48005,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                     dtblstrm1.Rows.Add(new object[] { "xxx", "xxx", "xxx" });
 
-                    dtblstrm1.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", intInvNo.ToString() });
+                    dtblstrm1.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", ReceiptNo() });
 
                     dtblstrm1.Rows.Add(new object[] { "xxx", "xxx", "xxx" });
 
@@ -49235,7 +49275,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                             if (Settings.POSCardPayment == "Y")
                             {
 
-                                dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", intInvNo.ToString() });
+                                dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", ReceiptNo() });
 
                                 dtblstrm1.Rows.Add(new object[] { Properties.Resources.ACT + "#  :", "", strCardNum });
 
@@ -50288,7 +50328,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                     dtblstrm1.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
 
-                    dtblstrm1.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", intInvNo.ToString(), "" });
+                    dtblstrm1.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", ReceiptNo(), "" });
 
                     dtblstrm1.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
 
@@ -50832,7 +50872,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                             {
                                 dtblstrm1.Rows.Add(new object[] { Properties.Resources.MERCH_ID + " :", "", strMercuryMerchantID });
                             }
-                            dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", intInvNo.ToString() });
+                            dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", ReceiptNo() });
 
                             dtblstrm1.Rows.Add(new object[] { Properties.Resources.ACT + "#  :", "", strCardNum });
 
@@ -51207,11 +51247,11 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                     dtblstrm1.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
 
-                    dtblstrm1.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", intInvNo.ToString(), "" });
+                    dtblstrm1.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", ReceiptNo(), "" });
 
                     dtblstrm1.Rows.Add(new object[] { "", "", "", "" });
 
-                    dtblstrm1.Rows.Add(new object[] { Properties.Resources.Ref__Invoice__, "", ParentID.ToString(), "" });
+                    dtblstrm1.Rows.Add(new object[] { Properties.Resources.Ref__Invoice__, "", ShownInvoice(ParentID), "" });
 
                     dtblstrm1.Rows.Add(new object[] { "xxx", "xxx", "xxx", "" });
 
@@ -51751,7 +51791,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (Settings.POSCardPayment == "Y")
                             {
-                                dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", intInvNo.ToString() });
+                                dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", ReceiptNo() });
 
                                 dtblstrm1.Rows.Add(new object[] { Properties.Resources.ACT + "#  :", "", strCardNum });
 
@@ -52769,7 +52809,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                 if (Settings.POSCardPayment == "Y")
                                 {
 
-                                    dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", intInvNo.ToString() });
+                                    dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "#  :", "", ReceiptNo() });
 
                                     dtblstrm1.Rows.Add(new object[] { Properties.Resources.ACT + "#  :", "", strCardNum });
 
@@ -52835,7 +52875,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                     if (Settings.POSCardPayment == "Y")
                                     {
 
-                                        dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "# :" + intInvNo.ToString(), "", "", "", "Y", pval });
+                                        dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "# :" + ReceiptNo(), "", "", "", "Y", pval });
 
                                         dtblstrm1.Rows.Add(new object[] { Properties.Resources.ACT + "# :" + strCardNum, "", "", "", "Y", pval });
 
@@ -53941,7 +53981,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                     if (Settings.POSCardPayment == "Y")
                                     {
 
-                                        dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "# :" + intInvNo.ToString(), "", "", "", "Y", pval });
+                                        dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "# :" + ReceiptNo(), "", "", "", "Y", pval });
 
                                         dtblstrm1.Rows.Add(new object[] { Properties.Resources.ACT + "# :" + strCardNum, "", "", "", "Y", pval });
 
@@ -54093,7 +54133,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Receipt Number")
                             {
-                                dtblstrm1.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm1.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
                             if (dr["GroupName"].ToString() == "Customer Company")
@@ -55421,7 +55461,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                         if (Settings.POSCardPayment == "Y")
                                         {
 
-                                            dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "# :" + intInvNo.ToString(), "", "", "", "Y", pval });
+                                            dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "# :" + ReceiptNo(), "", "", "", "Y", pval });
 
                                             dtblstrm1.Rows.Add(new object[] { Properties.Resources.ACT + "# :" + strCardNum, "", "", "", "Y", pval });
 
@@ -55495,7 +55535,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Receipt Number")
                             {
-                                dtblstrm1.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm1.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
                             if (dr["GroupName"].ToString() == "Customer Company")
@@ -56504,7 +56544,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                     if (Settings.POSCardPayment == "Y")
                                     {
 
-                                        dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "# :" + intInvNo.ToString(), "", "", "", "Y", pval });
+                                        dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "# :" + ReceiptNo(), "", "", "", "Y", pval });
 
                                         dtblstrm1.Rows.Add(new object[] { Properties.Resources.ACT + "# :" + strCardNum, "", "", "", "Y", pval });
 
@@ -56854,7 +56894,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Receipt Number")
                             {
-                                dtblstrm1.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm1.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
                             if (dr["GroupName"].ToString() == "Customer Company")
@@ -57887,7 +57927,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                     if (Settings.POSCardPayment == "Y")
                                     {
 
-                                        dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "# :" + intInvNo.ToString(), "", "", "", "Y", pval });
+                                        dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "# :" + ReceiptNo(), "", "", "", "Y", pval });
 
                                         dtblstrm1.Rows.Add(new object[] { Properties.Resources.ACT + "# :" + strCardNum, "", "", "", "Y", pval });
 
@@ -58271,7 +58311,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Reference Invoice Number")
                             {
-                                dtblstrm1.Rows.Add(new object[] { "Ref. Invoice# " + ParentID.ToString(), "", "", "", "Y", pval });
+                                dtblstrm1.Rows.Add(new object[] { "Ref. Invoice# " + ShownInvoice(ParentID), "", "", "", "Y", pval });
 
                             }
 
@@ -58321,7 +58361,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             if (dr["GroupName"].ToString() == "Receipt Number")
                             {
-                                dtblstrm1.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + intInvNo.ToString(), "", "", "", "Y", pval });
+                                dtblstrm1.Rows.Add(new object[] { Properties.Resources.Receipt_Number + ": " + ReceiptNo(), "", "", "", "Y", pval });
                             }
 
                             if (dr["GroupName"].ToString() == "Customer Company")
@@ -59207,7 +59247,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                 if (Settings.POSCardPayment == "Y")
                                 {
 
-                                    dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "#  :" + intInvNo.ToString(), "", "", "", "Y", pval });
+                                    dtblstrm1.Rows.Add(new object[] { Properties.Resources.REF + "#  :" + ReceiptNo(), "", "", "", "Y", pval });
 
                                     dtblstrm1.Rows.Add(new object[] { Properties.Resources.ACT + "#  :" + strCardNum, "", "", "", "Y", pval });
 
@@ -59621,7 +59661,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                 dtblstrm2.Rows.Add(new object[] { "xxx", "xxx", "xxx" });
 
-                dtblstrm2.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", intInvNo.ToString() });
+                dtblstrm2.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", ReceiptNo() });
 
 
                 dtblstrm2.Rows.Add(new object[] { "xxx", "xxx", "xxx" });
@@ -60371,7 +60411,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                 dtblstrm2.Rows.Add(new object[] { "xxx", "xxx", "xxx" });
 
-                dtblstrm2.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", intInvNo.ToString() });
+                dtblstrm2.Rows.Add(new object[] { Properties.Resources.Receipt_Number, "", ReceiptNo() });
 
                 dtblstrm2.Rows.Add(new object[] { "xxx", "xxx", "xxx" });
 
@@ -64046,7 +64086,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                 || (strPrintType == "Return Rent Item") || (strPrintType == "Suspend Receipt")
                                 || (strPrintType == "WorkOrder"))
                             {
-                                barcd_dy.EditValue = intInvNo.ToString();
+                                barcd_dy.EditValue = ReceiptNo();
                             }
                             if ((strPrintType == "Layaway") || (strPrintType == "Reprint Layaway"))
                             {
@@ -65180,7 +65220,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                 || (strPrintType == "Return Rent Item") || (strPrintType == "Suspend Receipt")
                                 || (strPrintType == "WorkOrder"))
                             {
-                                barcd_dy.EditValue = intInvNo.ToString();
+                                barcd_dy.EditValue = ReceiptNo();
                             }
                             if ((strPrintType == "Layaway") || (strPrintType == "Reprint Layaway"))
                             {
@@ -66315,7 +66355,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                 || (strPrintType == "Return Rent Item") || (strPrintType == "Suspend Receipt")
                                 || (strPrintType == "WorkOrder"))
                             {
-                                barcd_dy.EditValue = intInvNo.ToString();
+                                barcd_dy.EditValue = ReceiptNo();
                             }
                             if ((strPrintType == "Layaway") || (strPrintType == "Reprint Layaway"))
                             {

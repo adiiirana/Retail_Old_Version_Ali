@@ -845,6 +845,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
         private void OnClose(object obj)
         {
+            CloseCustomInvoiceKeyboard();
             DialogResult = false;
             Close();
 
@@ -3171,7 +3172,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                     }
                 }
             }
-            catch{}
+            catch { }
             return latestBalance;
         }
 
@@ -9071,6 +9072,318 @@ namespace OfflineRetailV2.UserControls.POSSection
             }
 
         }
+        #region Custom Invoice Number
+
+        // Same on-screen keyboard as frm_XEPOSCloudSyncSetupDlg (full keyboard, letters and digits).
+        private OfflineRetailV2.FullKeyboard fkybrd;
+        private bool IsAboutFullKybrdOpen = false;
+
+        // The invoice number typed on the tender screen. Saved in Invoice.CustomeInvoiceNo.
+        private string customInvoiceNoForSave = "";
+
+        private void CloseCustomInvoiceKeyboard()
+        {
+            if (fkybrd != null)
+            {
+                try { fkybrd.Close(); } catch { }
+            }
+        }
+
+        private void CustomInvoiceNo_GotFocus(object sender, RoutedEventArgs e)
+        {
+            if (Settings.UseTouchKeyboardInPOS == "N") return;
+            // A key on the on-screen keyboard moves focus away and back. Do not close and reopen it.
+            if (IsAboutFullKybrdOpen && fkybrd != null && fkybrd.IsVisible) return;
+            CloseCustomInvoiceKeyboard();
+
+            if (!IsAboutFullKybrdOpen)
+            {
+                fkybrd = new OfflineRetailV2.FullKeyboard();
+
+                var location = (sender as TextEdit).PointToScreen(new System.Windows.Point(0, 0));
+                fkybrd.Left = GeneralFunctions.fnInt32((SystemParameters.WorkArea.Width - 800) / 2);
+                if (location.Y + 35 + 320 > SystemParameters.WorkArea.Height)
+                {
+                    fkybrd.Top = location.Y - 35 - 320;
+                }
+                else
+                {
+                    fkybrd.Top = location.Y + 35;
+                }
+
+                fkybrd.Height = 320;
+                fkybrd.Width = 800;
+                fkybrd.IsWindow = true;
+                fkybrd.calledform = this;
+                fkybrd.Closing += new System.ComponentModel.CancelEventHandler(CustomInvoiceKybrd_Closing);
+                fkybrd.ShowActivated = false;
+                fkybrd.Show();
+                IsAboutFullKybrdOpen = true;
+            }
+        }
+
+        private void CustomInvoiceNo_LostFocus(object sender, RoutedEventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (fkybrd == null || !fkybrd.IsVisible) return;
+
+                // Focus moved to another control on the tender screen.
+                if (IsKeyboardFocusWithin && (txtCustomInvoiceNo == null || !txtCustomInvoiceNo.IsKeyboardFocusWithin))
+                {
+                    CloseCustomInvoiceKeyboard();
+                    return;
+                }
+
+                // The on-screen key took focus. Put the caret back so the next digit is added.
+                if (txtCustomInvoiceNo != null && !txtCustomInvoiceNo.IsKeyboardFocusWithin)
+                {
+                    txtCustomInvoiceNo.Focus();
+                    PlaceCustomInvoiceCaretAtEnd();
+                }
+            }), DispatcherPriority.Input);
+        }
+
+        // Letters and digits only. DONE still requires a number from 1 to 9999999.
+        private void CustomInvoiceNo_PreviewTextInput(object sender, TextCompositionEventArgs e)
+        {
+            if (string.IsNullOrEmpty(e.Text)) return;
+            for (int i = 0; i < e.Text.Length; i++)
+            {
+                if (!char.IsLetterOrDigit(e.Text[i]))
+                {
+                    e.Handled = true;
+                    return;
+                }
+            }
+        }
+
+        // The mask used to leave the typed digit selected, so the next on-screen key replaced it.
+        private void CustomInvoiceNo_EditValueChanged(object sender, EditValueChangedEventArgs e)
+        {
+            if (!IsAboutFullKybrdOpen) return;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!IsAboutFullKybrdOpen) return;
+                PlaceCustomInvoiceCaretAtEnd();
+            }), DispatcherPriority.Background);
+        }
+
+        private void PlaceCustomInvoiceCaretAtEnd()
+        {
+            if (txtCustomInvoiceNo == null) return;
+            int length = (txtCustomInvoiceNo.Text ?? "").Length;
+            txtCustomInvoiceNo.SelectionStart = length;
+            txtCustomInvoiceNo.SelectionLength = 0;
+        }
+
+        // Click opens the keyboard even when the box already has focus.
+        private void CustomInvoiceNo_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            var edit = sender as TextEdit;
+            if (edit != null && !edit.IsKeyboardFocusWithin)
+            {
+                edit.Focus();
+                return;
+            }
+            CustomInvoiceNo_GotFocus(sender, e);
+        }
+
+        private void CustomInvoiceKybrd_Closing(object sender, System.ComponentModel.CancelEventArgs e)
+        {
+            if (!IsAboutFullKybrdOpen)
+            {
+                e.Cancel = true;
+            }
+            else
+            {
+                IsAboutFullKybrdOpen = false;
+                e.Cancel = false;
+            }
+        }
+
+        // General Settings > POS > Custom Invoice Number is on, for a normal sale (not trade or account invoices).
+        private bool IsCustomInvoiceMode()
+        {
+            return Settings.CustomInvoiceNo == 1 && !IsTradeInvoicePayment && !IsAccountSale;
+        }
+
+        // The text box value is saved in CustomeInvoiceNo. Invoice.ID stays the automatic primary key.
+        // Unchanged, that value is the next invoice id. Changed, it can include letters, up to 50 characters.
+        private bool ValidateCustomInvoiceNo()
+        {
+            customInvoiceNoForSave = "";
+            if (!IsCustomInvoiceMode()) return true;
+
+            string text = (txtCustomInvoiceNo.Text ?? "").Trim();
+            if (text.Length == 0 || text.Length > 50)
+            {
+                DocMessage.MsgInformation("Please enter an invoice number.");
+                txtCustomInvoiceNo.Focus();
+                return false;
+            }
+            for (int i = 0; i < text.Length; i++)
+            {
+                if (!char.IsLetterOrDigit(text[i]))
+                {
+                    DocMessage.MsgInformation("Invoice number can contain letters and digits only.");
+                    txtCustomInvoiceNo.Focus();
+                    return false;
+                }
+            }
+            if (!string.Equals(text, intMaxInvNo.ToString(), StringComparison.Ordinal))
+            {
+                PosDataObject.POS objCheck = new PosDataObject.POS();
+                objCheck.Connection = SystemVariables.Conn;
+                if (objCheck.IsCustomeInvoiceNoUsed(text))
+                {
+                    DocMessage.MsgInformation("Invoice number " + text + " is already used. Please enter another invoice number.");
+                    txtCustomInvoiceNo.Focus();
+                    return false;
+                }
+            }
+
+            customInvoiceNoForSave = text;
+            WriteTenderDiag("Custom invoice number accepted: " + text);
+            return true;
+        }
+
+        #endregion
+
+        #region SumUp
+
+        // After the sale is saved, asks the cashier whether to send the card amount to SumUp.
+        private void OfferSumUpPost(int invoiceNo)
+        {
+            try
+            {
+                Settings.LoadSumUpSettings();
+                if (Settings.SumUpIsActive != "Y") return;
+
+                double cardAmt = 0;
+                foreach (DataRow dr in dtblTender.Rows)
+                {
+                    string t = dr["TENDER"].ToString();
+                    if ((t == "Visa") || (t == "MasterCard") || (t == "American Express") || (t == "Discover")
+                        || (t == "Diner") || (t == "Debit Card") || (t == "Credit Card"))
+                    {
+                        cardAmt += GeneralFunctions.fnDouble(dr["AMOUNT"].ToString());
+                    }
+                }
+                cardAmt = GeneralFunctions.FormatDouble(cardAmt);
+                if (cardAmt <= 0) return;
+
+                MessageBoxResult answer = new MessageBoxWindow().Show(
+                    "Invoice #" + invoiceNo + " saved." + "\n" + "Send " + cardAmt.ToString("f2") + " to SumUp?",
+                    "SumUp", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                WriteTenderDiag("SumUp confirmation for invoice " + invoiceNo + " answer=" + answer);
+                if (answer != MessageBoxResult.Yes) return;
+
+                string checkoutId, txnId, txnCode, err;
+                string reference = "XE-" + invoiceNo + "-" + DateTime.Now.ToString("yyyyMMddHHmmss");
+
+                bool readerReady = Settings.SumUpReaderId != "" && Settings.SumUpAffiliateKey != "" && Settings.SumUpAppId != "";
+                // Methods enabled in General Settings > SumUp. One enabled method is used directly, without the chooser popup.
+                bool allowCard = Settings.SumUpUseCardForm != "N";
+                bool allowReader = Settings.SumUpUseSoloReader != "N";
+                string method;
+                if (allowCard && !allowReader)
+                {
+                    method = OfflineRetailV2.SumUp.SumUpReaderPayDialog.MethodCardForm;
+                }
+                else if (allowReader && !allowCard)
+                {
+                    if (!readerReady)
+                    {
+                        string missing = "";
+                        if (Settings.SumUpReaderId == "") missing += "\r\n - a paired reader (Reader ID is empty: click Pair Reader with a valid pairing code)";
+                        if (Settings.SumUpAffiliateKey == "") missing += "\r\n - Affiliate Key";
+                        if (Settings.SumUpAppId == "") missing += "\r\n - App ID";
+                        string notReady = "Solo card reader is not set up. Missing:" + missing;
+                        OfflineRetailV2.SumUp.SumUpPaymentStore.Insert(invoiceNo, reference, "", (decimal)cardAmt, Settings.SumUpCurrency,
+                            "FAILED", "Solo card reader is not set up.", "", "READER", "");
+                        DocMessage.MsgInformation("The sale is saved, but it was not sent to SumUp." + "\r\n" + notReady
+                            + "\r\n\r\n" + "Pair the reader in General Settings, or turn on 'Card details' there.");
+                        return;
+                    }
+                    method = OfflineRetailV2.SumUp.SumUpReaderPayDialog.MethodReader;
+                }
+                else
+                {
+                    method = OfflineRetailV2.SumUp.SumUpReaderPayDialog.ChooseMethod(this, (decimal)cardAmt, Settings.SumUpCurrency, readerReady);
+                }
+                WriteTenderDiag("SumUp method chosen=" + method + " (card=" + allowCard + " reader=" + allowReader + ")");
+                if (method == "") return;
+                if (method == OfflineRetailV2.SumUp.SumUpReaderPayDialog.MethodReader)
+                {
+                    OfflineRetailV2.SumUp.SumUpReaderPayDialog.Pay(this, invoiceNo, (decimal)cardAmt, Settings.SumUpCurrency, reference);
+                    return;
+                }
+
+                Cursor = System.Windows.Input.Cursors.Wait;
+                bool ok;
+                try
+                {
+                    ok = ProcessSumUpSale(cardAmt, reference, out checkoutId, out txnId, out txnCode, out err);
+                }
+                finally
+                {
+                    Cursor = System.Windows.Input.Cursors.Arrow;
+                }
+                int sumUpRowId = OfflineRetailV2.SumUp.SumUpPaymentStore.Insert(invoiceNo, reference, checkoutId, (decimal)cardAmt,
+                    Settings.SumUpCurrency, ok ? "PENDING" : "FAILED", ok ? "" : err, ok ? sumUpLastPayUrl : "");
+                if (ok)
+                {
+                    // Posted to SumUp: open the payment form so the checkout can be paid straight away.
+                    OfflineRetailV2.SumUp.SumUpPayDialog.Show(this, sumUpRowId, checkoutId, reference, (decimal)cardAmt,
+                        Settings.SumUpCurrency, sumUpLastPayUrl, null);
+                }
+                else
+                {
+                    DocMessage.MsgInformation("The sale is saved, but sending it to SumUp failed." + "\r\n" + err);
+                }
+            }
+            catch (Exception ex)
+            {
+                WriteTenderDiag("SumUp post error: " + ex.Message);
+            }
+        }
+
+        private string sumUpLastPayUrl = "";
+
+        // Posts the sale amount to SumUp as a checkout (POST /v0.1/checkouts) and returns the checkout id.
+        private bool ProcessSumUpSale(double amount, string reference, out string checkoutId, out string transactionId, out string transactionCode, out string errorMessage)
+        {
+            checkoutId = "";
+            transactionId = "";
+            transactionCode = "";
+            errorMessage = "";
+
+            if (Settings.SumUpApiKey == "" || Settings.SumUpMerchantCode == "")
+            {
+                errorMessage = "SumUp is not configured. Please enter the API key and merchant code in General Settings > SumUp.";
+                return false;
+            }
+
+            try
+            {
+                OfflineRetailV2.SumUp.SumUpClient client = new OfflineRetailV2.SumUp.SumUpClient(Settings.SumUpApiKey, Settings.SumUpMerchantCode);
+                OfflineRetailV2.SumUp.SumUpCheckout co = client.CreateCheckoutAsync(reference, (decimal)amount,
+                    Settings.SumUpCurrency, "Sale " + reference).GetAwaiter().GetResult();
+                checkoutId = co.Id ?? "";
+                sumUpLastPayUrl = co.HostedCheckoutUrl ?? "";
+                WriteTenderDiag("SumUp checkout posted id=" + checkoutId + " status=" + co.Status);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                errorMessage = "SumUp checkout error: " + ex.Message;
+                return false;
+            }
+        }
+
+        #endregion
+
         private bool ProcessTeyaSale(double amount, out string paymentId, out string gatewayPaymentId, out string errorMessage)
         {
             paymentId = "";
@@ -14338,641 +14651,93 @@ namespace OfflineRetailV2.UserControls.POSSection
             UpdateTeyaTenderProgress("");
             try
             {
-            if (forceA4 || (!forceStandardReceipt && Settings.EditableInvoicePrintSize == 1 && intTradeINV > 0))
-            {
-                blurGrid.Visibility = Visibility.Visible;
-                try
-                {
-                    EditableInvoice_Dlg newInvoiceDlg = new EditableInvoice_Dlg();
-                    newInvoiceDlg.InvoiceID = intTradeINV;
-                    newInvoiceDlg.Owner = this;
-                    newInvoiceDlg.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-                    newInvoiceDlg.ShowDialog();
-                }
-                catch (Exception ex)
-                {
-                    GeneralFunctions.SetTransactionLog("Error showing Editable Invoice", ex.Message);
-                    WriteTenderDiag("Editable invoice error: " + ex.Message);
-                }
-                finally
-                {
-                    blurGrid.Visibility = Visibility.Collapsed;
-                }
-            }
-            else
-            {
-                if (Settings.GeneralReceiptPrint == "N")  // Receipt Printer
+                if (forceA4 || (!forceStandardReceipt && Settings.EditableInvoicePrintSize == 1 && intTradeINV > 0))
                 {
                     blurGrid.Visibility = Visibility.Visible;
-                    frmPOSInvoicePrintDlg frm_POSInvoicePrintDlg = new frmPOSInvoicePrintDlg();
                     try
                     {
-                        frm_POSInvoicePrintDlg.PrintType = "Invoice";
-                        if (blRentIssued) frm_POSInvoicePrintDlg.PrintType = "Rent Issue";
-                        if (blRentRecall) frm_POSInvoicePrintDlg.PrintType = "Return Rent Item";
-                        if (blRepairIssued)
-                        {
-                            if (!blRepairDeposit) frm_POSInvoicePrintDlg.PrintType = "Repair Deliver";
-                            else frm_POSInvoicePrintDlg.PrintType = "Repair In";
-                        }
-                        if (blRepairRecall) frm_POSInvoicePrintDlg.PrintType = "Repair Deliver";
-                        if (GiftAidFlag == "Y") frm_POSInvoicePrintDlg.PrintType = "Gift Aid Receipt";
-                        frm_POSInvoicePrintDlg.InvNo = intINV;
-                        frm_POSInvoicePrintDlg.TradeInvNo = intTradeINV;
-                        frm_POSInvoicePrintDlg.ApprovalNumber = AuthCode;
-                        frm_POSInvoicePrintDlg.TranID = TranID;
-                        frm_POSInvoicePrintDlg.CardNumber = CardNum;
-                        frm_POSInvoicePrintDlg.CardType = CardType;
-                        frm_POSInvoicePrintDlg.CardLogo = CardLogo;
-                        frm_POSInvoicePrintDlg.CardExMM = CardExMM;
-                        frm_POSInvoicePrintDlg.CardExYY = CardExYY;
-                        frm_POSInvoicePrintDlg.RefNo = RefNo;
-                        frm_POSInvoicePrintDlg.ApprovedAmt = ApprovedAmt;
-                        frm_POSInvoicePrintDlg.CardEntry = CardEntry;
-                        frm_POSInvoicePrintDlg.MercuryMerchantID = strMercuryMerchantID;
-                        frm_POSInvoicePrintDlg.IsRentIssued = blRentIssued;
-                        frm_POSInvoicePrintDlg.IsRentReturned = blRentRecall;
-                        frm_POSInvoicePrintDlg.Forced2ReceiptsOnPrecidiaSignatureFailure = blForced2ReceiptsOnPrecidiaSignatureFailure;
-                        frm_POSInvoicePrintDlg.CashdrawerOpenFlag = false;
-
-                        if (Settings.POSShowBalanceDialog == 1)
-                        {
-                            RunReceiptDirectPrintWithTimeout(frm_POSInvoicePrintDlg, 30000);
-                        }
-                        else
-                        {
-                            if (Settings.POSPrintInvoice == 0)
-                            {
-                                // Preview / manual print ? no progress overlay over the Receipt dialog
-                                frm_POSInvoicePrintDlg.ShowDialog();
-                            }
-                            else if (Settings.POSPrintInvoice == 1)
-                            {
-                                RunReceiptDirectPrintWithTimeout(frm_POSInvoicePrintDlg, 30000);
-                            }
-                        }
-
-
-
+                        EditableInvoice_Dlg newInvoiceDlg = new EditableInvoice_Dlg();
+                        newInvoiceDlg.InvoiceID = intTradeINV;
+                        newInvoiceDlg.Owner = this;
+                        newInvoiceDlg.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+                        newInvoiceDlg.ShowDialog();
+                    }
+                    catch (Exception ex)
+                    {
+                        GeneralFunctions.SetTransactionLog("Error showing Editable Invoice", ex.Message);
+                        WriteTenderDiag("Editable invoice error: " + ex.Message);
                     }
                     finally
                     {
                         blurGrid.Visibility = Visibility.Collapsed;
                     }
                 }
-                else  // A4 printing
+                else
                 {
-                    UpdateTeyaTenderProgress("Printing receipt...");
-                    if (GiftAidFlag == "Y")
+                    if (Settings.GeneralReceiptPrint == "N")  // Receipt Printer
                     {
-                        DataTable dtbl = new DataTable();
-                        PosDataObject.POS objPOS1 = new PosDataObject.POS();
-                        objPOS1.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                        dtbl = objPOS1.FetchInvoiceHeader(intINV, Settings.StoreCode);
-
-                        DataTable dlogo = new DataTable();
-                        objPOS1.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                        dlogo = objPOS1.FetchStoreLogo();
-                        bool boolnulllogo = false;
-                        foreach (DataRow drl1 in dtbl.Rows)
+                        blurGrid.Visibility = Visibility.Visible;
+                        frmPOSInvoicePrintDlg frm_POSInvoicePrintDlg = new frmPOSInvoicePrintDlg();
+                        try
                         {
-                            foreach (DataRow drl2 in dlogo.Rows)
+                            frm_POSInvoicePrintDlg.PrintType = "Invoice";
+                            if (blRentIssued) frm_POSInvoicePrintDlg.PrintType = "Rent Issue";
+                            if (blRentRecall) frm_POSInvoicePrintDlg.PrintType = "Return Rent Item";
+                            if (blRepairIssued)
                             {
-                                if (drl2["logo"] == null) boolnulllogo = true;
-                                drl1["Logo"] = drl2["logo"];
+                                if (!blRepairDeposit) frm_POSInvoicePrintDlg.PrintType = "Repair Deliver";
+                                else frm_POSInvoicePrintDlg.PrintType = "Repair In";
                             }
-                        }
+                            if (blRepairRecall) frm_POSInvoicePrintDlg.PrintType = "Repair Deliver";
+                            if (GiftAidFlag == "Y") frm_POSInvoicePrintDlg.PrintType = "Gift Aid Receipt";
+                            frm_POSInvoicePrintDlg.InvNo = intINV;
+                            frm_POSInvoicePrintDlg.TradeInvNo = intTradeINV;
+                            frm_POSInvoicePrintDlg.ApprovalNumber = AuthCode;
+                            frm_POSInvoicePrintDlg.TranID = TranID;
+                            frm_POSInvoicePrintDlg.CardNumber = CardNum;
+                            frm_POSInvoicePrintDlg.CardType = CardType;
+                            frm_POSInvoicePrintDlg.CardLogo = CardLogo;
+                            frm_POSInvoicePrintDlg.CardExMM = CardExMM;
+                            frm_POSInvoicePrintDlg.CardExYY = CardExYY;
+                            frm_POSInvoicePrintDlg.RefNo = RefNo;
+                            frm_POSInvoicePrintDlg.ApprovedAmt = ApprovedAmt;
+                            frm_POSInvoicePrintDlg.CardEntry = CardEntry;
+                            frm_POSInvoicePrintDlg.MercuryMerchantID = strMercuryMerchantID;
+                            frm_POSInvoicePrintDlg.IsRentIssued = blRentIssued;
+                            frm_POSInvoicePrintDlg.IsRentReturned = blRentRecall;
+                            frm_POSInvoicePrintDlg.Forced2ReceiptsOnPrecidiaSignatureFailure = blForced2ReceiptsOnPrecidiaSignatureFailure;
+                            frm_POSInvoicePrintDlg.CashdrawerOpenFlag = false;
 
-                        int intTranNo = 0;
-                        double dblOrderTotal = 0;
-                        double dblOrderSubtotal = 0;
-                        double dblDiscount = 0;
-                        double dblCoupon = 0;
-                        double dblTax = 0;
-                        double dblSurcharge = 0;
-                        int intCID = 0;
-                        string strDiscountReason = "";
-                        double dblTax1 = 0;
-                        double dblTax2 = 0;
-                        double dblTax3 = 0;
-                        string strTaxNM1 = "";
-                        string strTaxNM2 = "";
-                        string strTaxNM3 = "";
-                        string strservice = "";
-                        int intHeaderStatus = 0;
-                        double dblRentDeposit = 0;
-                        double dblRentReturnDeposit = 0;
-                        double dblRepairAmount = 0;
-                        double dblRepairAdvanceAmount = 0;
-                        string strRepairDeliveryDate = "";
-                        string calcrent = "N";
-
-                        double dblFees = 0;
-                        double dblFeesTax = 0;
-
-                        double dblFeesCoupon = 0;
-                        double dblFeesCouponTax = 0;
-
-                        string strDTaxNM = "";
-                        double dblDTax = 0;
-
-                        string strCustomerDOB = "";
-
-                        foreach (DataRow dr in dtbl.Rows)
-                        {
-                            intTranNo = GeneralFunctions.fnInt32(dr["TranNo"].ToString());
-                            intCID = GeneralFunctions.fnInt32(dr["CID"].ToString());
-                            dblOrderTotal = GeneralFunctions.fnDouble(dr["TotalSale"].ToString());
-                            dblDiscount = GeneralFunctions.fnDouble(dr["Discount"].ToString());
-                            dblCoupon = GeneralFunctions.fnDouble(dr["Coupon"].ToString());
-                            dblTax = GeneralFunctions.fnDouble(dr["Tax"].ToString());
-                            dblTax1 = GeneralFunctions.fnDouble(dr["Tax1"].ToString());
-                            dblTax2 = GeneralFunctions.fnDouble(dr["Tax2"].ToString());
-                            dblTax3 = GeneralFunctions.fnDouble(dr["Tax3"].ToString());
-                            strTaxNM1 = dr["TaxNM1"].ToString();
-                            strTaxNM2 = dr["TaxNM2"].ToString();
-                            strTaxNM3 = dr["TaxNM3"].ToString();
-
-                            dblFees = GeneralFunctions.fnDouble(dr["Fees"].ToString());
-                            dblFeesTax = GeneralFunctions.fnDouble(dr["FeesTax"].ToString());
-
-                            dblFeesCoupon = GeneralFunctions.fnDouble(dr["FeesCoupon"].ToString());
-                            dblFeesCouponTax = GeneralFunctions.fnDouble(dr["FeesCouponTax"].ToString());
-
-                            strDiscountReason = dr["DiscountReason"].ToString();
-                            strservice = dr["ServiceType"].ToString();
-                            intHeaderStatus = GeneralFunctions.fnInt32(dr["Status"].ToString());
-                            dblRentDeposit = GeneralFunctions.fnDouble(dr["RentDeposit"].ToString());
-
-                            dblRepairAmount = GeneralFunctions.fnDouble(dr["RepairAmount"].ToString());
-                            dblRepairAdvanceAmount = GeneralFunctions.fnDouble(dr["RepairAdvanceAmount"].ToString());
-                            if (dr["RepairDeliveryDate"].ToString() != "") strRepairDeliveryDate = GeneralFunctions.fnDate(dr["RepairDeliveryDate"].ToString()).ToShortDateString();
-                            calcrent = dr["IsRentCalculated"].ToString();
-
-                            strDTaxNM = dr["DTaxName"].ToString();
-                            dblDTax = GeneralFunctions.fnDouble(dr["DTax"].ToString());
-
-                            if (Settings.POSIDRequired == "Y") strCustomerDOB = dr["CustomerDOB"].ToString();
-                        }
-                        if (intHeaderStatus == 17) dblOrderTotal = dblRepairAmount;
-                        blDatacapManualEntry = IsDatacapManual(intTranNo);
-                        blCardPayment = IsCardPayment(intTranNo);
-                        blHouseAccountPayment = IsHAPayment(intTranNo);
-                        blFSTender = IsFSTendering(intTranNo);
-                        if (blCardPayment)
-                        {
-                            if ((Settings.POSCardPayment == "Y") && (Settings.PaymentGateway == 2))
+                            if (Settings.POSShowBalanceDialog == 1)
                             {
-                                bool b1 = IsMercuryCardPayment(intTranNo);
-                                if (b1)
-                                {
-                                    double amt = GetMercuryCardPaymentAmount(intTranNo);
-                                    if (amt < Settings.MercurySignAmount) MercuryCardPaymentCheck = true;
-                                }
-                            }
-                        }
-
-
-                        blRepairPrint = (strservice == "Repair") ? true : false;
-
-                        DataTable dtbl1 = new DataTable();
-                        DataTable dtbl2 = new DataTable();
-                        DataTable dtbl3 = new DataTable();
-                        DataTable dtbl4 = new DataTable();
-                        DataTable dtbl5 = new DataTable();
-
-                        OfflineRetailV2.Report.Sales.repInvMain rep_InvMain = new OfflineRetailV2.Report.Sales.repInvMain();
-                        OfflineRetailV2.Report.Sales.repInvHeader1 rep_InvHeader1 = new OfflineRetailV2.Report.Sales.repInvHeader1();
-                        OfflineRetailV2.Report.Sales.repInvHeader2 rep_InvHeader2 = new OfflineRetailV2.Report.Sales.repInvHeader2();
-                        OfflineRetailV2.Report.Sales.repInvGALine rep_InvLine = new OfflineRetailV2.Report.Sales.repInvGALine();
-                        OfflineRetailV2.Report.Sales.repInvSubtotal rep_InvSubtotal = new OfflineRetailV2.Report.Sales.repInvSubtotal();
-                        OfflineRetailV2.Report.Sales.repInvRentLine rep_InvRentLine = new OfflineRetailV2.Report.Sales.repInvRentLine();
-                        OfflineRetailV2.Report.Sales.repInvRentSubTotal rep_InvRentSubTotal = new OfflineRetailV2.Report.Sales.repInvRentSubTotal();
-                        OfflineRetailV2.Report.Sales.repInvRentReturnLine rep_InvRentReturnLine = new OfflineRetailV2.Report.Sales.repInvRentReturnLine();
-                        OfflineRetailV2.Report.Sales.repInvRentReturnSubTotal rep_InvRentReturnSubTotal = new OfflineRetailV2.Report.Sales.repInvRentReturnSubTotal();
-                        OfflineRetailV2.Report.Sales.repInvTax rep_InvTax = new OfflineRetailV2.Report.Sales.repInvTax();
-                        OfflineRetailV2.Report.Sales.repPPInvTendering rep_InvTendering = new OfflineRetailV2.Report.Sales.repPPInvTendering();
-                        OfflineRetailV2.Report.Sales.repInvGC rep_InvGC = new OfflineRetailV2.Report.Sales.repInvGC();
-                        OfflineRetailV2.Report.Sales.repInvMGC rep_InvMGC = new OfflineRetailV2.Report.Sales.repInvMGC();
-                        OfflineRetailV2.Report.Sales.repInvCC rep_InvCC = new OfflineRetailV2.Report.Sales.repInvCC();
-                        OfflineRetailV2.Report.Sales.repInvHA rep_InvHA = new OfflineRetailV2.Report.Sales.repInvHA();
-                        OfflineRetailV2.Report.Sales.repInvSC rep_InvSC = new OfflineRetailV2.Report.Sales.repInvSC();
-
-                        OfflineRetailV2.Report.Sales.repInvSign rep_InvSign = new OfflineRetailV2.Report.Sales.repInvSign();
-                        OfflineRetailV2.Report.Sales.repInvCoupon rep_InvCoupon = new OfflineRetailV2.Report.Sales.repInvCoupon();
-                        rep_InvMain.rReprint.Text = "";
-                        if (Settings.ReceiptFooter == "")
-                        {
-                            rep_InvMain.rReportFooter.HeightF = 1.0f;
-                            rep_InvMain.rReportFooter.LocationF = new PointF(8, 2);
-                            rep_InvMain.xrBarCode.LocationF = new PointF(8, 5);
-                            rep_InvMain.rCopy.LocationF = new PointF(567, 5);
-
-                            rep_InvMain.xrShape1.LocationF = new PointF(581, 25);
-                            rep_InvMain.xrPageInfo2.LocationF = new PointF(594, 25);
-                            rep_InvMain.xrPageInfo1.LocationF = new PointF(681, 25);
-                            rep_InvMain.xrShape2.LocationF = new PointF(725, 25);
-
-                            rep_InvMain.ReportFooter.Height = 60;
-                            rep_InvMain.rReportFooter.Text = Settings.ReceiptFooter;
-                        }
-                        else
-                        {
-                            rep_InvMain.ReportFooter.Height = 91;
-                            rep_InvMain.rReportFooter.Text = Settings.ReceiptFooter;
-
-                        }
-
-                        if (blCardPayment)
-                        {
-                            if (blCardPayment)
-                            {
-                                int prm = 0;
-                                PosDataObject.POS obcc0 = new PosDataObject.POS();
-                                obcc0.Connection = SystemVariables.Conn;
-                                prm = obcc0.GetTranIDFromInvoiceID(intINV);
-                                DataTable ccdtbl1 = new DataTable();
-                                PosDataObject.POS obcc1 = new PosDataObject.POS();
-                                obcc1.Connection = SystemVariables.Conn;
-                                ccdtbl1 = obcc1.FetchCardData(prm);
-                                foreach (DataRow ds in ccdtbl1.Rows)
-                                {
-                                    if ((ds["CardType"].ToString() == "Credit") || (ds["CardType"].ToString() == "Credit Card")) CardType = "Credit";
-                                    if ((ds["CardType"].ToString() == "Debit") || (ds["CardType"].ToString() == "Debit Card")) CardType = "Debit";
-                                    if (ds["CardType"].ToString() == "Mercury Gift Card") CardType = "Mercury";
-                                    if (ds["CardType"].ToString() == "Precidia Gift Card") CardType = "Precidia";
-                                    if (ds["CardType"].ToString() == "Datacap Gift Card") CardType = "Datacap";
-                                    if (ds["CardType"].ToString() == "POSLink Gift Card") CardType = "POSLink";
-                                    if (ds["CardType"].ToString() == "EBT") CardType = "EBT";
-
-                                    break;
-                                }
-                                rep_InvMain.subrepCC.ReportSource = rep_InvCC;
-                                rep_InvCC.Report.DataSource = ccdtbl1;
-                                rep_InvCC.rRef.Text = intINV.ToString();
-
-                                rep_InvCC.rAct.DataBindings.Add("Text", ccdtbl1, "RefCardAct");
-                                rep_InvCC.rCard.DataBindings.Add("Text", ccdtbl1, "RefCardLogo");
-
-                                rep_InvCC.rApprCode.DataBindings.Add("Text", ccdtbl1, "RefCardAuthID");
-                                rep_InvCC.rTranID.DataBindings.Add("Text", ccdtbl1, "RefCardTranID");
-                                rep_InvCC.rAmt.DataBindings.Add("Text", ccdtbl1, "RefCardAuthAmount");
-
-
-                                rep_InvCC.rsign1.Visible = true;
-                                rep_InvCC.rsign2.Visible = true;
-
-                                rep_InvCC.rsign3.Visible = true;
-                                rep_InvCC.rTxt.Visible = true;
-                                rep_InvMain.rCopy.Visible = true;
-                                rep_InvMain.rCopy.Text = Properties.Resources.CARDHOLDER_COPY;
-
-                                if ((CardType == "Credit") || (CardType == "Credit Card"))
-                                {
-                                    rep_InvCC.rTxt.Text = Properties.Resources.I_AGREE_TO_PAY_ABOVE_TOTAL_AMOUNT_ACCORDING_TO_CARD_ISSUER_AGREEMENT;
-                                    rep_InvCC.rlbl.Text = Properties.Resources.CREDIT_PURCHASE;
-                                }
-                                if ((CardType == "Debit") || (CardType == "Debit Card"))
-                                {
-                                    rep_InvCC.rsign1.Visible = false;
-                                    rep_InvCC.rsign2.Visible = false;
-                                    rep_InvCC.rsign3.Visible = false;
-                                    rep_InvCC.rTxt.Text = Properties.Resources.PIN_USED + "\n" + Properties.Resources.SIGNATURE_NOT_REQUIRED;
-                                    rep_InvCC.rlbl.Text = Properties.Resources.DEBIT_PURCHASE;
-                                }
-                            }
-                        }
-                        rep_InvMain.subrepH1.ReportSource = rep_InvHeader1;
-                        rep_InvHeader1.Report.DataSource = dtbl;
-                        rep_InvHeader1.rReprint.Text = "";
-                        GeneralFunctions.MakeReportWatermark(rep_InvMain);
-                        rep_InvHeader1.rReportHeaderCompany.Text = Settings.ReceiptHeader_Company;
-                        rep_InvHeader1.rReportHeader.Text = Settings.ReceiptHeader_Address;
-                        rep_InvHeader1.rTraining.Visible = Settings.PrintTrainingMode == "Y";
-                        if (strservice == "Sales") rep_InvHeader1.rRefundCaption.Visible = dblOrderTotal < 0;
-                        int WO = FetchWorkorderNo(intINV);
-
-                        rep_InvHeader1.rType.Text = "Gift Aid Receipt";
-
-
-
-                        rep_InvHeader1.xrTableCell2.Text = "Payment Ref ID";
-                        rep_InvHeader1.xrTableCell4.Text = "Date";
-                        rep_InvHeader1.rOrderNo.Text = intINV.ToString();
-                        if (Settings.PrintLogoInReceipt == "Y")
-                        {
-                            if (!boolnulllogo) rep_InvHeader1.rPic.DataBindings.Add("Image", dtbl, "Logo");
-                        }
-                        rep_InvHeader1.rOrderDate.DataBindings.Add("Text", dtbl, "TransDate");
-
-                        rep_InvMain.xrBarCode.Text = intINV.ToString();
-
-
-                        PosDataObject.POS objPOS2 = new PosDataObject.POS();
-                        objPOS2.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                        dtbl1 = objPOS2.FetchGiftAidDetails(intINV, Settings.TaxInclusive, false);
-
-                        string c_name = "";
-                        string c_address = "";
-                        string c_total = "";
-
-
-                        foreach (DataRow dr in dtbl1.Rows)
-                        {
-                            c_name = dr["DiscountText"].ToString();
-                            c_address = dr["Notes"].ToString();
-                            c_total = dr["TotalPrice"].ToString();
-                        }
-
-                        rep_InvMain.subrepH2.ReportSource = rep_InvHeader2;
-                        rep_InvHeader2.rlCustName.Text = "Name";
-                        rep_InvHeader2.rCustName.Text = c_name;
-                        if (c_address.Trim() != "")
-                        {
-                            rep_InvHeader2.rlCustID.Text = "Address";
-                            rep_InvHeader2.rCustID.Text = c_address;
-                        }
-                        else
-                        {
-                            rep_InvHeader2.rlCustID.Text = "";
-                        }
-
-                        rep_InvHeader2.rlCompany.Text = "";
-
-                        rep_InvMain.subrepLine.ReportSource = rep_InvLine;
-                        rep_InvLine.DecimalPlace = Settings.DecimalPlace;
-                        rep_InvLine.rlIem.Text = "Gift Aid";
-                        rep_InvLine.rlTotal.Text = c_total;
-
-
-
-
-
-
-
-
-                        PosDataObject.POS objPOS4 = new PosDataObject.POS();
-                        objPOS4.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                        dtbl3 = objPOS4.FetchInvoiceTender(intTranNo);
-                        dtbl3 = RearrangeTenderForCashBack(intTranNo, dtbl3);
-
-                        bool boolHATender = false;
-                        bool boolSCrdtTender = false;
-
-                        double dblTenderAmt = 0;
-                        int TenderCount = 0;
-                        TenderCount = dtbl3.Rows.Count;
-                        foreach (DataRow dr1 in dtbl3.Rows)
-                        {
-                            if (dr1["DisplayAs"].ToString() == "Debit Card Total") continue;
-                            dblTenderAmt = dblTenderAmt + GeneralFunctions.fnDouble(dr1["Amount"].ToString());
-
-                            if (dr1["Name"].ToString() == "House Account") boolHATender = true;
-                            if (dr1["Name"].ToString() == "Store Credit") boolSCrdtTender = true;
-                        }
-
-                        rep_InvMain.subrepTender.ReportSource = rep_InvTendering;
-                        rep_InvTendering.SubTotal.Text = "Total";
-                        rep_InvTendering.Report.DataSource = dtbl3;
-                        rep_InvTendering.DecimalPlace = Settings.DecimalPlace;
-
-                        if (boolHATender && (Settings.HouseAccountBalanceInReceipt == "Y"))
-                        {
-                            PosDataObject.POS obcc99 = new PosDataObject.POS();
-                            obcc99.Connection = SystemVariables.Conn;
-                            double dval = obcc99.FetchHouseAccountBalanceForThisReceipt(intINV, intCID);
-                            rep_InvMain.subrepHA.ReportSource = rep_InvHA;
-                            rep_InvHA.DecimalPlace = Settings.DecimalPlace;
-                            rep_InvHA.rAmt.Text = dval.ToString();
-                        }
-
-                        if (boolSCrdtTender)
-                        {
-                            PosDataObject.POS objscrtbal = new PosDataObject.POS();
-                            objscrtbal.Connection = SystemVariables.Conn;
-                            double dval = objscrtbal.GetCustomerStoreCreditBalance(intCID);
-                            rep_InvMain.subrepSCrdt.ReportSource = rep_InvSC;
-                            rep_InvSC.DecimalPlace = Settings.DecimalPlace;
-                            rep_InvSC.rAmt.Text = dval.ToString();
-                        }
-
-                        if (TenderCount == 0) rep_InvTendering.lbTenderText.Text = "";
-
-                        if (Settings.ShowFeesInReceipt == "Y")
-                        {
-
-                            bool bfdata = false;
-                            bool bftx = false;
-                            DataTable dFees = FetchInvFees(intINV);
-                            if (dblFees + dblFeesCoupon != 0)
-                            {
-                                if (dFees.Rows.Count == 1) rep_InvTendering.lbFees.Text = dFees.Rows[0]["FeesName"].ToString();
-                                rep_InvTendering.rFees.Text = (dblFees + dblFeesCoupon).ToString();
-                                rep_InvTendering.rFees.Visible = true;
-                                rep_InvTendering.lbFees.Visible = true;
+                                RunReceiptDirectPrintWithTimeout(frm_POSInvoicePrintDlg, 30000);
                             }
                             else
                             {
-                                bfdata = true;
+                                if (Settings.POSPrintInvoice == 0)
+                                {
+                                    // Preview / manual print ? no progress overlay over the Receipt dialog
+                                    frm_POSInvoicePrintDlg.ShowDialog();
+                                }
+                                else if (Settings.POSPrintInvoice == 1)
+                                {
+                                    RunReceiptDirectPrintWithTimeout(frm_POSInvoicePrintDlg, 30000);
+                                }
                             }
 
-                            if (dblFeesTax + dblFeesCouponTax != 0)
-                            {
-                                if (dFees.Rows.Count == 1) rep_InvTendering.lbFeeTx.Text = dFees.Rows[0]["FeesName"].ToString() + " " + "Tax";
-                                rep_InvTendering.rFeeTx.Text = (dblFeesTax + dblFeesCouponTax).ToString();
-                                rep_InvTendering.rFeeTx.Visible = true;
-                                rep_InvTendering.lbFeeTx.Visible = true;
-                            }
-                            else
-                            {
-                                bftx = true;
-                            }
-                            if ((bfdata) && (bftx))
-                            {
-                                rep_InvTendering.ReportHeader.Visible = false;
-                            }
+
+
                         }
-
-                        if ((intHeaderStatus == 15) && (calcrent == "Y")) rep_InvTendering.rTotal.Text = dblRentDeposit.ToString();
-                        else if ((intHeaderStatus == 15) && (calcrent == "N")) rep_InvTendering.rTotal.Text = (dblOrderTotal + dblRentDeposit).ToString();
-                        else rep_InvTendering.rTotal.Text = dblOrderTotal.ToString();
-
-                        //rep_InvTendering.rTotal.Text = dblOrderTotal.ToString();
-
-                        rep_InvTendering.rTenderName.DataBindings.Add("Text", dtbl3, "DisplayAs");
-                        rep_InvTendering.rTenderAmt.DataBindings.Add("Text", dtbl3, "Amount");
-
-                        rep_InvTendering.rlbAdvance.Text = "";
-                        rep_InvTendering.rAdvance.Text = "";
-                        rep_InvTendering.rlbDue.Text = "";
-                        rep_InvTendering.rDue.Text = "";
-
-                        rep_InvTendering.rtr1.HeightF = 1.0f;
-                        rep_InvTendering.rtr2.HeightF = 1.0f;
-                        rep_InvTendering.rtbl.HeightF = 55.0f;
-                        rep_InvTendering.PageHeader.HeightF = 55.0f;
-
-                        double EffectiveTotal = 0;
-                        if ((intHeaderStatus == 15) && (calcrent == "Y")) EffectiveTotal = dblRentDeposit;
-                        else if ((intHeaderStatus == 15) && (calcrent == "N")) EffectiveTotal = dblOrderTotal + dblRentDeposit;
-                        else if (intHeaderStatus == 17) EffectiveTotal = dblRepairAdvanceAmount;
-                        else if (intHeaderStatus == 18) EffectiveTotal = dblRepairAmount - dblRepairAdvanceAmount;
-                        else EffectiveTotal = dblOrderTotal;
-
-                        if (dblTenderAmt != EffectiveTotal)
+                        finally
                         {
-                            rep_InvTendering.ChangeDue = true;
-                            rep_InvTendering.ReportFooter.Visible = true;
-                            rep_InvTendering.rChangeDueText.Text = Properties.Resources.Change;
-                            rep_InvTendering.rChangeDue.Text = Convert.ToString(dblTenderAmt - EffectiveTotal);
+                            blurGrid.Visibility = Visibility.Collapsed;
                         }
-                        else
-                        {
-                            rep_InvTendering.ChangeDue = false;
-                            rep_InvTendering.ReportFooter.Visible = false;
-                        }
-
-                        if ((intHeaderStatus == 17) || (intHeaderStatus == 18))
-                        {
-                            //rep_InvTendering.ChangeDue = false;
-                            //rep_InvTendering.ReportFooter.Visibility=Visibility.Collapsed;
-                        }
-
-                        if (Settings.POSShowGiftCertBalance == "Y")
-                        {
-                            PosDataObject.POS objPOS5 = new PosDataObject.POS();
-                            objPOS5.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                            dtbl4 = objPOS5.ActiveGiftCert(intINV, Settings.CentralExportImport, Settings.StoreCode);
-                            if (dtbl4.Rows.Count > 0)
-                            {
-                                rep_InvMain.subrepGC.ReportSource = rep_InvGC;
-                                rep_InvGC.Report.DataSource = dtbl4;
-                                rep_InvGC.DecimalPlace = Settings.DecimalPlace;
-                                rep_InvGC.rGCHeader.Text = Properties.Resources.Gift_Cert__with_balance_as_on__ + DateTime.Today.Date.ToShortDateString();
-                                rep_InvGC.rGCName.DataBindings.Add("Text", dtbl4, "GC");
-                                rep_InvGC.rGCAmt.DataBindings.Add("Text", dtbl4, "GCAMT");
-                            }
-                        }
-
-                        // EBT Balance on Receipt
-
-                        PosDataObject.POS objPOS87 = new PosDataObject.POS();
-                        objPOS87.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                        DataTable dtblEBT = objPOS87.FetchEBTBalanceFromReceipt(intINV);
-                        if (dtblEBT.Rows.Count > 0)
-                        {
-                            OfflineRetailV2.Report.Sales.repInvEBT rep_InvEBT = new OfflineRetailV2.Report.Sales.repInvEBT();
-                            rep_InvMain.subrepEBT.ReportSource = rep_InvEBT;
-                            rep_InvEBT.Report.DataSource = dtblEBT;
-                            rep_InvEBT.DecimalPlace = Settings.DecimalPlace;
-
-                            rep_InvEBT.rEBTCard.DataBindings.Add("Text", dtblEBT, "CardNo");
-                            rep_InvEBT.rEBTBal.DataBindings.Add("Text", dtblEBT, "CardBalance");
-                        }
-
-                        int prmmgc = 0;
-                        PosDataObject.POS obcc01mgc = new PosDataObject.POS();
-                        obcc01mgc.Connection = SystemVariables.Conn;
-                        prmmgc = obcc01mgc.GetTranIDFromInvoiceID(intINV);
-                        DataTable ccdtbl11mgc = new DataTable();
-                        PosDataObject.POS obcc11mgc = new PosDataObject.POS();
-                        obcc11mgc.Connection = SystemVariables.Conn;
-                        ccdtbl11mgc = obcc11mgc.FetchMercuryGiftCardData(prmmgc);
-
-                        if (ccdtbl11mgc.Rows.Count > 0)
-                        {
-                            rep_InvMain.subrepMGC.ReportSource = rep_InvMGC;
-                            rep_InvMGC.Report.DataSource = ccdtbl11mgc;
-                            rep_InvMGC.DecimalPlace = Settings.DecimalPlace;
-                            rep_InvMGC.rGCName.DataBindings.Add("Text", ccdtbl11mgc, "RefCardAct");
-                            rep_InvMGC.rGCAmt.DataBindings.Add("Text", ccdtbl11mgc, "RefCardBalance");
-                        }
-
-                        if (Settings.POSPrintInvoice == 0)
-                        {
-                            //frmPreviewControl1 frm_PreviewControl = new frmPreviewControl1();
-                            try
-                            {
-                                if (Settings.ReportPrinterName != "") rep_InvMain.PrinterName = Settings.ReportPrinterName;
-                                rep_InvMain.CreateDocument();
-                                rep_InvMain.PrintingSystem.ShowMarginsWarning = false;
-                                rep_InvMain.PrintingSystem.ShowPrintStatusDialog = false;
-
-                                //rep_InvMain.ShowPreviewDialog();
-
-                                DocumentPreviewWindow window = new DocumentPreviewWindow() { WindowState = WindowState.Maximized };
-                                window.PreviewControl.DocumentSource = rep_InvMain;
-                                window.ShowDialog();
-
-                            }
-                            finally
-                            {
-                                rep_InvMain.Dispose();
-                                rep_InvHeader1.Dispose();
-                                rep_InvHeader2.Dispose();
-                                rep_InvLine.Dispose();
-                                rep_InvSubtotal.Dispose();
-                                rep_InvTax.Dispose();
-                                rep_InvTendering.Dispose();
-                                rep_InvGC.Dispose();
-                                rep_InvHA.Dispose();
-                                rep_InvSign.Dispose();
-                                rep_InvCoupon.Dispose();
-
-                                dtbl.Dispose();
-                                dtbl1.Dispose();
-                                dtbl2.Dispose();
-                                dtbl3.Dispose();
-                                dtbl4.Dispose();
-                                dtbl5.Dispose();
-                                ccdtbl11mgc.Dispose();
-                            }
-                        }
-
-                        if (Settings.POSPrintInvoice == 1)
-                        {
-                            try
-                            {
-                                rep_InvMain.CreateDocument();
-                                rep_InvMain.PrintingSystem.ShowMarginsWarning = false;
-                                rep_InvMain.PrinterName = Settings.ReceiptPrinterName;
-                                GeneralFunctions.PrintReport(rep_InvMain);
-                            }
-                            catch
-                            {
-                            }
-                            finally
-                            {
-                                rep_InvMain.Dispose();
-                                rep_InvHeader1.Dispose();
-                                rep_InvHeader2.Dispose();
-                                rep_InvLine.Dispose();
-                                rep_InvSubtotal.Dispose();
-                                rep_InvTax.Dispose();
-                                rep_InvTendering.Dispose();
-                                rep_InvGC.Dispose();
-                                rep_InvHA.Dispose();
-                                rep_InvCoupon.Dispose();
-                                rep_InvSign.Dispose();
-                                dtbl.Dispose();
-                                dtbl1.Dispose();
-                                dtbl2.Dispose();
-                                dtbl3.Dispose();
-                                dtbl4.Dispose();
-                                dtbl5.Dispose();
-                            }
-                        }
-
-
-
-
-
                     }
-                    else
+                    else  // A4 printing
                     {
-                        if (Settings.PreprintedReceipt == "N") // Not Preprinted format
+                        UpdateTeyaTenderProgress("Printing receipt...");
+                        if (GiftAidFlag == "Y")
                         {
-
                             DataTable dtbl = new DataTable();
                             PosDataObject.POS objPOS1 = new PosDataObject.POS();
                             objPOS1.Connection = new SqlConnection(SystemVariables.ConnectionString);
@@ -15092,7 +14857,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                             OfflineRetailV2.Report.Sales.repInvMain rep_InvMain = new OfflineRetailV2.Report.Sales.repInvMain();
                             OfflineRetailV2.Report.Sales.repInvHeader1 rep_InvHeader1 = new OfflineRetailV2.Report.Sales.repInvHeader1();
                             OfflineRetailV2.Report.Sales.repInvHeader2 rep_InvHeader2 = new OfflineRetailV2.Report.Sales.repInvHeader2();
-                            OfflineRetailV2.Report.Sales.repInvLine rep_InvLine = new OfflineRetailV2.Report.Sales.repInvLine();
+                            OfflineRetailV2.Report.Sales.repInvGALine rep_InvLine = new OfflineRetailV2.Report.Sales.repInvGALine();
                             OfflineRetailV2.Report.Sales.repInvSubtotal rep_InvSubtotal = new OfflineRetailV2.Report.Sales.repInvSubtotal();
                             OfflineRetailV2.Report.Sales.repInvRentLine rep_InvRentLine = new OfflineRetailV2.Report.Sales.repInvRentLine();
                             OfflineRetailV2.Report.Sales.repInvRentSubTotal rep_InvRentSubTotal = new OfflineRetailV2.Report.Sales.repInvRentSubTotal();
@@ -15199,35 +14964,13 @@ namespace OfflineRetailV2.UserControls.POSSection
                             rep_InvHeader1.rTraining.Visible = Settings.PrintTrainingMode == "Y";
                             if (strservice == "Sales") rep_InvHeader1.rRefundCaption.Visible = dblOrderTotal < 0;
                             int WO = FetchWorkorderNo(intINV);
-                            if (WO != 0)
-                            {
-                                rep_InvHeader1.rType.Text = Properties.Resources.Work_Order__ + WO.ToString() + "    " + Properties.Resources.Date + " : " + GeneralFunctions.fnDate(FetchWorkorderDate(intINV)).ToString(SystemVariables.DateFormat + " hh:mm:ss tt");
-                            }
-                            else
-                            {
-                                rep_InvHeader1.rType.Text = "";
-                            }
 
-                            if (strservice == "Rent")
-                            {
-                                if (intHeaderStatus == 15) rep_InvHeader1.rType.Text = Properties.Resources.Rent_Issued;
-                                if (intHeaderStatus == 16) rep_InvHeader1.rType.Text = Properties.Resources.Rent_Item_Returned;
-                            }
+                            rep_InvHeader1.rType.Text = "Gift Aid Receipt";
 
-                            int RprParent = 0;
-                            if (strservice == "Repair")
-                            {
-                                if (intHeaderStatus == 17)
-                                {
-                                    if (strRepairDeliveryDate != "") rep_InvHeader1.rType.Text = Properties.Resources.Repair_In + "      " + Properties.Resources.Expected_Delivety_Date__ + " : " + strRepairDeliveryDate;
-                                    else rep_InvHeader1.rType.Text = Properties.Resources.Repair_In;
-                                }
-                                if (intHeaderStatus == 18)
-                                {
-                                    rep_InvHeader1.rType.Text = Properties.Resources.Repair_Delivered;
-                                    RprParent = FetchRepairParentID(intINV);
-                                }
-                            }
+
+
+                            rep_InvHeader1.xrTableCell2.Text = "Payment Ref ID";
+                            rep_InvHeader1.xrTableCell4.Text = "Date";
                             rep_InvHeader1.rOrderNo.Text = intINV.ToString();
                             if (Settings.PrintLogoInReceipt == "Y")
                             {
@@ -15237,320 +14980,49 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                             rep_InvMain.xrBarCode.Text = intINV.ToString();
 
-                            if ((intHeaderStatus == 17) || (intHeaderStatus == 18))
-                            {
-                                rep_InvHeader1.rOrderDate.DataBindings.Add("Text", dtbl, "RepairDateIn");
-                            }
-
-
-                            if (intCID > 0)
-                            {
-                                rep_InvMain.subrepH2.ReportSource = rep_InvHeader2;
-                                rep_InvHeader2.Report.DataSource = dtbl;
-                                rep_InvHeader2.rCustID.DataBindings.Add("Text", dtbl, "CustID");
-                                rep_InvHeader2.rCustName.DataBindings.Add("Text", dtbl, "CustName");
-                                rep_InvHeader2.rCompany.DataBindings.Add("Text", dtbl, "CustCompany");
-
-                                if (intHeaderStatus == 3)
-                                {
-                                    if (strCustomerDOB != "")
-                                    {
-                                        rep_InvHeader2.rlCustDOB.Text = Properties.Resources.Date_of_Birth;
-                                        rep_InvHeader2.rCustDOB.Text = GeneralFunctions.fnDate(strCustomerDOB).ToString(SystemVariables.DateFormat);
-                                    }
-                                }
-
-                                if ((intHeaderStatus == 17) || (intHeaderStatus == 18))
-                                {
-                                    rep_InvHeader2.rlCustID.Text = Properties.Resources.Ph_;
-                                    rep_InvHeader2.rCustID.DataBindings.Add("Text", dtbl, "CustMobile");
-
-                                    rep_InvHeader2.rlCompany.DataBindings.Add("Text", dtbl, "RepairItemName");
-                                    rep_InvHeader2.rCompany.DataBindings.Add("Text", dtbl, "RepairItemSlNo");
-                                }
-                            }
-                            else
-                            {
-                                if (intHeaderStatus == 3)
-                                {
-                                    if (strCustomerDOB != "")
-                                    {
-                                        rep_InvMain.subrepH2.ReportSource = rep_InvHeader2;
-                                        rep_InvHeader2.Report.DataSource = dtbl;
-                                        rep_InvHeader2.rCustName.Text = "";
-                                        rep_InvHeader2.rCustID.Text = "";
-                                        rep_InvHeader2.rCompany.Text = "";
-                                        rep_InvHeader2.rlCustName.Text = "";
-                                        rep_InvHeader2.rlCustID.Text = "";
-                                        rep_InvHeader2.rlCompany.Text = "";
-
-                                        if (intHeaderStatus == 3)
-                                        {
-                                            if (strCustomerDOB != "")
-                                            {
-                                                rep_InvHeader2.rlCustDOB.Text = Properties.Resources.Date_of_Birth;
-                                                rep_InvHeader2.rCustDOB.Text = GeneralFunctions.fnDate(strCustomerDOB).ToString(SystemVariables.DateFormat);
-                                            }
-                                        }
-                                    }
-                                }
-                            }
 
                             PosDataObject.POS objPOS2 = new PosDataObject.POS();
                             objPOS2.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                            if (intHeaderStatus != 18) dtbl1 = objPOS2.FetchInvoiceDetails1(intINV, dblOrderTotal < 0 ? true : false, Settings.TaxInclusive);
-                            else dtbl1 = objPOS2.FetchInvoiceDetails1(RprParent, dblOrderTotal < 0 ? true : false, Settings.TaxInclusive);
-                            RearrangeForTaggedItemInInvoice(dtbl1);
-                            RearrangeForLineDisplay(dtbl1);
-                            if ((intHeaderStatus == 16) && (calcrent == "Y"))
-                            {
-                                foreach (DataRow d in dtbl1.Rows)
-                                {
-                                    d["Qty"] = -GeneralFunctions.fnDouble(d["Qty"].ToString());
-                                    d["TotalPrice"] = -GeneralFunctions.fnDouble(d["TotalPrice"].ToString());
-                                }
-                            }
-                            if (strservice == "Rent")
-                            {
-                                if (intHeaderStatus == 15) // issue
-                                {
-                                    rep_InvMain.subrepLine.ReportSource = rep_InvRentLine;
-                                    rep_InvRentLine.DecimalPlace = Settings.DecimalPlace;
-                                    rep_InvRentLine.Report.DataSource = dtbl1;
-                                    rep_InvRentLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
-                                    rep_InvRentLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
-                                    rep_InvRentLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
-                                    rep_InvRentLine.rDiscTxt.DataBindings.Add("Text", dtbl1, "DiscountText");
-                                    rep_InvRentLine.rlPrice.DataBindings.Add("Text", dtbl1, "NormalPrice");
-                                    rep_InvRentLine.rlDiscount.DataBindings.Add("Text", dtbl1, "Discount");
-                                    rep_InvRentLine.rlSurcharge.DataBindings.Add("Text", dtbl1, "Price");
-                                    rep_InvRentLine.rlTotal.DataBindings.Add("Text", dtbl1, "TotalPrice");
-                                    rep_InvLine.rManualWeight.DataBindings.Add("Text", dtbl1, "ExtraValue1");
+                            dtbl1 = objPOS2.FetchGiftAidDetails(intINV, Settings.TaxInclusive, false);
 
-                                    if (Settings.ShowFeesInReceipt == "Y")
-                                    {
-                                        rep_InvRentLine.rFeesTxt.Visible = true;
-                                        rep_InvRentLine.rFeesTxt.DataBindings.Add("Text", dtbl1, "FeesText");
-                                    }
-                                    else
-                                    {
-                                        rep_InvRentLine.rFeesTxt.Visible = false;
-                                    }
-                                }
-                                if (intHeaderStatus == 16) // return
-                                {
-                                    if (calcrent == "N")
-                                    {
-                                        rep_InvMain.subrepLine.ReportSource = rep_InvRentReturnLine;
-                                        rep_InvRentReturnLine.DecimalPlace = Settings.DecimalPlace;
-                                        rep_InvRentReturnLine.Report.DataSource = dtbl1;
-                                        rep_InvRentReturnLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
-                                        rep_InvRentReturnLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
-                                        rep_InvRentReturnLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
-                                        rep_InvRentReturnLine.rlAmt.Visible = false;
-                                        rep_InvRentReturnLine.xrTableCell2.Visible = false;
-                                    }
-                                    if (calcrent == "Y")
-                                    {
-                                        rep_InvMain.subrepLine.ReportSource = rep_InvRentLine;
-                                        rep_InvRentLine.DecimalPlace = Settings.DecimalPlace;
-                                        rep_InvRentLine.Report.DataSource = dtbl1;
-                                        rep_InvRentLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
-                                        rep_InvRentLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
-                                        rep_InvRentLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
-                                        rep_InvRentLine.rDiscTxt.DataBindings.Add("Text", dtbl1, "DiscountText");
-                                        rep_InvRentLine.rlPrice.DataBindings.Add("Text", dtbl1, "NormalPrice");
-                                        rep_InvRentLine.rlDiscount.DataBindings.Add("Text", dtbl1, "Discount");
-                                        rep_InvRentLine.rlSurcharge.DataBindings.Add("Text", dtbl1, "Price");
-                                        rep_InvRentLine.rlTotal.DataBindings.Add("Text", dtbl1, "TotalPrice");
-                                        if (Settings.ShowFeesInReceipt == "Y")
-                                        {
-                                            rep_InvRentLine.rFeesTxt.Visible = true;
-                                            rep_InvRentLine.rFeesTxt.DataBindings.Add("Text", dtbl1, "FeesText");
-                                        }
-                                        else
-                                        {
-                                            rep_InvRentLine.rFeesTxt.Visible = false;
-                                        }
-                                    }
-                                }
-                            }
-                            else if (strservice == "Repair")
+                            string c_name = "";
+                            string c_address = "";
+                            string c_total = "";
+
+
+                            foreach (DataRow dr in dtbl1.Rows)
                             {
-                                if (intHeaderStatus == 17) // issue
-                                {
-                                    rep_InvMain.subrepLine.ReportSource = rep_InvRentLine;
-                                    rep_InvRentLine.DecimalPlace = Settings.DecimalPlace;
-                                    rep_InvRentLine.Report.DataSource = dtbl1;
-                                    rep_InvRentLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
-                                    rep_InvRentLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
-                                    rep_InvRentLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
-                                    rep_InvRentLine.rDiscTxt.DataBindings.Add("Text", dtbl1, "DiscountText");
-                                    rep_InvRentLine.rlPrice.DataBindings.Add("Text", dtbl1, "NormalPrice");
-                                    rep_InvRentLine.rlDiscount.DataBindings.Add("Text", dtbl1, "Discount");
-                                    rep_InvRentLine.rlSurcharge.DataBindings.Add("Text", dtbl1, "Price");
-                                    rep_InvRentLine.rlTotal.DataBindings.Add("Text", dtbl1, "TotalPrice");
-                                    if (Settings.ShowFeesInReceipt == "Y")
-                                    {
-                                        rep_InvRentLine.rFeesTxt.Visible = true;
-                                        rep_InvRentLine.rFeesTxt.DataBindings.Add("Text", dtbl1, "FeesText");
-                                    }
-                                    else
-                                    {
-                                        rep_InvRentLine.rFeesTxt.Visible = false;
-                                    }
-                                }
-                                if (intHeaderStatus == 18) // return
-                                {
-                                    rep_InvMain.subrepLine.ReportSource = rep_InvRentReturnLine;
-                                    rep_InvRentReturnLine.DecimalPlace = Settings.DecimalPlace;
-                                    rep_InvRentReturnLine.Report.DataSource = dtbl1;
-                                    rep_InvRentReturnLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
-                                    rep_InvRentReturnLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
-                                    rep_InvRentReturnLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
-                                    rep_InvRentReturnLine.rlAmt.DataBindings.Add("Text", dtbl1, "TotalPrice");
-                                }
+                                c_name = dr["DiscountText"].ToString();
+                                c_address = dr["Notes"].ToString();
+                                c_total = dr["TotalPrice"].ToString();
+                            }
+
+                            rep_InvMain.subrepH2.ReportSource = rep_InvHeader2;
+                            rep_InvHeader2.rlCustName.Text = "Name";
+                            rep_InvHeader2.rCustName.Text = c_name;
+                            if (c_address.Trim() != "")
+                            {
+                                rep_InvHeader2.rlCustID.Text = "Address";
+                                rep_InvHeader2.rCustID.Text = c_address;
                             }
                             else
                             {
-                                rep_InvMain.subrepLine.ReportSource = rep_InvLine;
-                                rep_InvLine.DecimalPlace = Settings.DecimalPlace;
-                                rep_InvLine.Report.DataSource = dtbl1;
-                                rep_InvLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
-                                rep_InvLine.rlSKU.DataBindings.Add("Text", dtbl1, "SKU");
-                                rep_InvLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
-                                rep_InvLine.rDiscTxt.DataBindings.Add("Text", dtbl1, "DiscountText");
-                                rep_InvLine.rlPrice.DataBindings.Add("Text", dtbl1, "NormalPrice");
-                                rep_InvLine.rlDiscount.DataBindings.Add("Text", dtbl1, "Discount");
-                                rep_InvLine.rlSurcharge.DataBindings.Add("Text", dtbl1, "Price");
-                                rep_InvLine.rlTotal.DataBindings.Add("Text", dtbl1, "TotalPrice");
-                                rep_InvLine.rManualWeight.DataBindings.Add("Text", dtbl1, "ExtraValue1");
-                                if (Settings.ShowFeesInReceipt == "Y")
-                                {
-                                    rep_InvLine.rFeesTxt.Visible = true;
-                                    rep_InvLine.rFeesTxt.DataBindings.Add("Text", dtbl1, "FeesText");
-                                }
-                                else
-                                {
-                                    rep_InvLine.rFeesTxt.Visible = false;
-                                }
+                                rep_InvHeader2.rlCustID.Text = "";
                             }
 
-                            foreach (DataRow dr12 in dtbl1.Rows)
-                            {
-                                dblOrderSubtotal = dblOrderSubtotal + GeneralFunctions.fnDouble(dr12["TotalPrice"].ToString()) + GeneralFunctions.fnDouble(dr12["Discount"].ToString());
-                            }
+                            rep_InvHeader2.rlCompany.Text = "";
 
-                            //dblOrderSubtotal = Settings.TaxInclusive == "N" ? dblOrderSubtotal : dblOrderSubtotal - dblTax;
-
-                            if (strservice == "Rent")
-                            {
-                                if (intHeaderStatus == 15) // issue
-                                {
-                                    rep_InvMain.subrepSubtotal.ReportSource = rep_InvRentSubTotal;
-                                    rep_InvRentSubTotal.DecimalPlace = Settings.DecimalPlace;
-                                    rep_InvRentSubTotal.rSubTotal.Text = dblOrderSubtotal.ToString();
-                                    rep_InvRentSubTotal.rDeposit.Text = dblRentDeposit.ToString();
-                                    rep_InvRentSubTotal.rDiscount.Text = dblDiscount.ToString();
-                                    rep_InvRentSubTotal.DR = strDiscountReason;
-                                    rep_InvRentSubTotal.rTax.Text = dblTax.ToString();
-                                }
-
-                                if (intHeaderStatus == 16) // return
-                                {
-                                    if (calcrent == "N")
-                                    {
-                                        if (dblOrderTotal != 0)
-                                        {
-                                            rep_InvMain.subrepSubtotal.ReportSource = rep_InvRentReturnSubTotal;
-                                            rep_InvRentReturnSubTotal.DecimalPlace = Settings.DecimalPlace;
-                                            rep_InvRentReturnSubTotal.rReturnDeposit.Text = dblOrderTotal.ToString();
-                                        }
-                                    }
-
-                                    if (calcrent == "Y")
-                                    {
-                                        rep_InvMain.subrepSubtotal.ReportSource = rep_InvRentReturnSubTotal;
-                                        rep_InvRentReturnSubTotal.DecimalPlace = Settings.DecimalPlace;
-                                        rep_InvRentReturnSubTotal.rReturnDeposit.Text = (-dblRentDeposit).ToString();
-                                    }
-                                }
-                            }
-                            else if (strservice == "Repair")
-                            {
-                                if (intHeaderStatus == 17) // issue
-                                {
-                                    rep_InvMain.subrepSubtotal.ReportSource = rep_InvRentSubTotal;
-                                    rep_InvRentSubTotal.DecimalPlace = Settings.DecimalPlace;
-                                    rep_InvRentSubTotal.rSubTotal.Text = dblOrderSubtotal.ToString();
-                                    rep_InvRentSubTotal.rDeposit.Text = dblRentDeposit.ToString();
-                                    rep_InvRentSubTotal.rDiscount.Text = dblDiscount.ToString();
-                                    rep_InvRentSubTotal.DR = strDiscountReason;
-                                    rep_InvRentSubTotal.rw1.Visible = false;
-                                    rep_InvRentSubTotal.rw2.Visible = false;
-                                    rep_InvRentSubTotal.rTax.Text = dblTax.ToString();
-                                }
-                            }
-                            else
-                            {
-                                rep_InvMain.subrepSubtotal.ReportSource = rep_InvSubtotal;
-                                rep_InvSubtotal.DecimalPlace = Settings.DecimalPlace;
-                                rep_InvSubtotal.rSubTotal.Text = dblOrderSubtotal.ToString();
-                                rep_InvSubtotal.rDiscount.Text = dblDiscount.ToString();
-                                rep_InvSubtotal.DR = strDiscountReason;
-                                rep_InvSubtotal.rTax.Text = dblTax.ToString();
+                            rep_InvMain.subrepLine.ReportSource = rep_InvLine;
+                            rep_InvLine.DecimalPlace = Settings.DecimalPlace;
+                            rep_InvLine.rlIem.Text = "Gift Aid";
+                            rep_InvLine.rlTotal.Text = c_total;
 
 
-                            }
 
-                            if (dblTax != 0)
-                            {
-                                dtbl2.Columns.Add("Name", System.Type.GetType("System.String"));
-                                dtbl2.Columns.Add("Amount", System.Type.GetType("System.String"));
 
-                                if (dblTax1 != 0)
-                                {
-                                    dtbl2.Rows.Add(new object[] { strTaxNM1, dblTax1.ToString() });
-                                }
 
-                                if (dblTax2 != 0)
-                                {
-                                    dtbl2.Rows.Add(new object[] { strTaxNM2, dblTax2.ToString() });
-                                }
 
-                                if (dblTax3 != 0)
-                                {
-                                    dtbl2.Rows.Add(new object[] { strTaxNM3, dblTax3.ToString() });
-                                }
 
-                                if (dblDTax != 0)
-                                {
-                                    dtbl2.Rows.Add(new object[] { "Dest. Tax: " + strDTaxNM, dblDTax.ToString() });
-                                }
-
-                                rep_InvMain.subrepTax.ReportSource = rep_InvTax;
-                                rep_InvTax.DecimalPlace = Settings.DecimalPlace;
-
-                                rep_InvTax.Report.DataSource = dtbl2;
-                                rep_InvTax.rDTax1.DataBindings.Add("Text", dtbl2, "Name");
-                                rep_InvTax.rDTax2.DataBindings.Add("Text", dtbl2, "Amount");
-                            }
-
-                            PosDataObject.POS objPOS23 = new PosDataObject.POS();
-                            objPOS23.Connection = new SqlConnection(SystemVariables.ConnectionString);
-
-                            if (intHeaderStatus != 18) dtbl5 = objPOS23.FetchInvoiceCoupons(intINV);
-                            else dtbl5 = objPOS23.FetchInvoiceCoupons(RprParent);
-
-                            if (dtbl5.Rows.Count > 0)
-                            {
-                                rep_InvMain.subrepCoupon.ReportSource = rep_InvCoupon;
-                                rep_InvCoupon.DecimalPlace = Settings.DecimalPlace;
-                                rep_InvCoupon.Report.DataSource = dtbl5;
-                                rep_InvCoupon.rAmt.Text = dblCoupon.ToString();
-                                rep_InvCoupon.rDTax1.DataBindings.Add("Text", dtbl5, "Name");
-                                rep_InvCoupon.rDTax2.DataBindings.Add("Text", dtbl5, "Amount");
-                            }
 
                             PosDataObject.POS objPOS4 = new PosDataObject.POS();
                             objPOS4.Connection = new SqlConnection(SystemVariables.ConnectionString);
@@ -15573,6 +15045,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                             }
 
                             rep_InvMain.subrepTender.ReportSource = rep_InvTendering;
+                            rep_InvTendering.SubTotal.Text = "Total";
                             rep_InvTendering.Report.DataSource = dtbl3;
                             rep_InvTendering.DecimalPlace = Settings.DecimalPlace;
 
@@ -15642,73 +15115,15 @@ namespace OfflineRetailV2.UserControls.POSSection
                             rep_InvTendering.rTenderName.DataBindings.Add("Text", dtbl3, "DisplayAs");
                             rep_InvTendering.rTenderAmt.DataBindings.Add("Text", dtbl3, "Amount");
 
-                            if (strservice == "Repair")
-                            {
-                                string MFooter = "";
-                                if ((Settings.ReceiptFooter == "") && (Settings.ReceiptLayawayPolicy == ""))
-                                {
-                                    rep_InvMain.ReportFooter.Height = 35;
-                                    rep_InvMain.rReportFooter.Text = "";
-                                }
-                                else
-                                {
-                                    if (Settings.ReceiptFooter != "") MFooter = Properties.Resources.CUSTOMER_AGREEMENT_ + Settings.ReceiptFooter;
-                                    if (Settings.ReceiptLayawayPolicy != "")
-                                    {
-                                        if (Settings.ReceiptFooter == "") MFooter = Properties.Resources.REPAIR_DISCLAIMER_ + Settings.ReceiptLayawayPolicy;
-                                        else MFooter = MFooter + " \n " + Properties.Resources.REPAIR_DISCLAIMER_ + Settings.ReceiptLayawayPolicy;
-                                    }
-                                    rep_InvMain.ReportFooter.Height = 120;
-                                    rep_InvMain.rReportFooter.Text = MFooter;
+                            rep_InvTendering.rlbAdvance.Text = "";
+                            rep_InvTendering.rAdvance.Text = "";
+                            rep_InvTendering.rlbDue.Text = "";
+                            rep_InvTendering.rDue.Text = "";
 
-                                }
-
-                                rep_InvMain.subrepRepairSign.ReportSource = rep_InvSign;
-
-                                if (intHeaderStatus == 17)
-                                {
-                                    rep_InvTendering.rlbAdvance.Text = Properties.Resources.Deposit_Amount;
-                                    rep_InvTendering.rAdvance.Text = dblRepairAdvanceAmount.ToString();
-                                    rep_InvTendering.rlbDue.Text = Properties.Resources.Balance_Due;
-                                    rep_InvTendering.rDue.Text = (dblRepairAmount - dblRepairAdvanceAmount).ToString();
-
-                                    rep_InvSign.rTxt.Text = Properties.Resources.I_AGREE_TO_PAY + " " + (dblRepairAmount - dblRepairAdvanceAmount).ToString();
-                                }
-                                if (intHeaderStatus == 18)
-                                {
-                                    if (dblRepairAdvanceAmount > 0)
-                                    {
-                                        rep_InvTendering.rlbAdvance.Text = Properties.Resources.Deposit_Amount;
-                                        rep_InvTendering.rAdvance.Text = dblRepairAdvanceAmount.ToString();
-                                        rep_InvTendering.rlbDue.Text = Properties.Resources.Balance_Due;
-                                        rep_InvTendering.rDue.Text = (dblRepairAmount - dblRepairAdvanceAmount).ToString();
-                                    }
-                                    else
-                                    {
-                                        rep_InvTendering.rlbAdvance.Text = "";
-                                        rep_InvTendering.rAdvance.Text = "";
-                                        rep_InvTendering.rlbDue.Text = "";
-                                        rep_InvTendering.rDue.Text = "";
-                                        rep_InvTendering.rtr1.HeightF = 1.0f;
-                                        rep_InvTendering.rtr2.HeightF = 1.0f;
-                                        rep_InvTendering.rtbl.HeightF = 55.0f;
-                                        rep_InvTendering.PageHeader.HeightF = 55.0f;
-                                    }
-                                    rep_InvSign.rTxt.Text = "";
-                                }
-                            }
-                            else
-                            {
-                                rep_InvTendering.rlbAdvance.Text = "";
-                                rep_InvTendering.rAdvance.Text = "";
-                                rep_InvTendering.rlbDue.Text = "";
-                                rep_InvTendering.rDue.Text = "";
-
-                                rep_InvTendering.rtr1.HeightF = 1.0f;
-                                rep_InvTendering.rtr2.HeightF = 1.0f;
-                                rep_InvTendering.rtbl.HeightF = 55.0f;
-                                rep_InvTendering.PageHeader.HeightF = 55.0f;
-                            }
+                            rep_InvTendering.rtr1.HeightF = 1.0f;
+                            rep_InvTendering.rtr2.HeightF = 1.0f;
+                            rep_InvTendering.rtbl.HeightF = 55.0f;
+                            rep_InvTendering.PageHeader.HeightF = 55.0f;
 
                             double EffectiveTotal = 0;
                             if ((intHeaderStatus == 15) && (calcrent == "Y")) EffectiveTotal = dblRentDeposit;
@@ -15862,18 +15277,25 @@ namespace OfflineRetailV2.UserControls.POSSection
                             }
 
 
-                            if (((blCardPayment) && (Settings.IsDuplicateInvoice == "Y") && (!MercuryCardPaymentCheck) && (!blFSTender)) || (IsGCSales(intINV)) || (blRepairPrint) || (blForced2ReceiptsOnPrecidiaSignatureFailure) || (blDatacapManualEntry))
-                            {
-                                DataTable ddtbl = new DataTable();
-                                PosDataObject.POS dobjPOS1 = new PosDataObject.POS();
-                                dobjPOS1.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                                ddtbl = dobjPOS1.FetchInvoiceHeader(intINV, Settings.StoreCode);
 
-                                dlogo = new DataTable();
+
+
+                        }
+                        else
+                        {
+                            if (Settings.PreprintedReceipt == "N") // Not Preprinted format
+                            {
+
+                                DataTable dtbl = new DataTable();
+                                PosDataObject.POS objPOS1 = new PosDataObject.POS();
+                                objPOS1.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                dtbl = objPOS1.FetchInvoiceHeader(intINV, Settings.StoreCode);
+
+                                DataTable dlogo = new DataTable();
                                 objPOS1.Connection = new SqlConnection(SystemVariables.ConnectionString);
                                 dlogo = objPOS1.FetchStoreLogo();
-                                boolnulllogo = false;
-                                foreach (DataRow drl1 in ddtbl.Rows)
+                                bool boolnulllogo = false;
+                                foreach (DataRow drl1 in dtbl.Rows)
                                 {
                                     foreach (DataRow drl2 in dlogo.Rows)
                                     {
@@ -15882,44 +15304,42 @@ namespace OfflineRetailV2.UserControls.POSSection
                                     }
                                 }
 
-                                intTranNo = 0;
-                                dblOrderTotal = 0;
-                                dblOrderSubtotal = 0;
-                                dblDiscount = 0;
-                                dblCoupon = 0;
-                                dblTax = 0;
-                                dblSurcharge = 0;
-                                intCID = 0;
-                                strDiscountReason = "";
-                                dblTax1 = 0;
-                                dblTax2 = 0;
-                                dblTax3 = 0;
-                                strTaxNM1 = "";
-                                strTaxNM2 = "";
-                                strTaxNM3 = "";
+                                int intTranNo = 0;
+                                double dblOrderTotal = 0;
+                                double dblOrderSubtotal = 0;
+                                double dblDiscount = 0;
+                                double dblCoupon = 0;
+                                double dblTax = 0;
+                                double dblSurcharge = 0;
+                                int intCID = 0;
+                                string strDiscountReason = "";
+                                double dblTax1 = 0;
+                                double dblTax2 = 0;
+                                double dblTax3 = 0;
+                                string strTaxNM1 = "";
+                                string strTaxNM2 = "";
+                                string strTaxNM3 = "";
+                                string strservice = "";
+                                int intHeaderStatus = 0;
+                                double dblRentDeposit = 0;
+                                double dblRentReturnDeposit = 0;
+                                double dblRepairAmount = 0;
+                                double dblRepairAdvanceAmount = 0;
+                                string strRepairDeliveryDate = "";
+                                string calcrent = "N";
 
-                                strservice = "";
-                                intHeaderStatus = 0;
-                                dblRentDeposit = 0;
-                                dblRentReturnDeposit = 0;
-                                dblRepairAmount = 0;
-                                dblRepairAdvanceAmount = 0;
-                                strRepairDeliveryDate = "";
-                                calcrent = "N";
+                                double dblFees = 0;
+                                double dblFeesTax = 0;
 
-                                dblFees = 0;
-                                dblFeesTax = 0;
+                                double dblFeesCoupon = 0;
+                                double dblFeesCouponTax = 0;
 
-                                dblFeesCoupon = 0;
-                                dblFeesCouponTax = 0;
+                                string strDTaxNM = "";
+                                double dblDTax = 0;
 
-                                strDTaxNM = "";
-                                dblDTax = 0;
+                                string strCustomerDOB = "";
 
-                                strCustomerDOB = "";
-
-
-                                foreach (DataRow dr in ddtbl.Rows)
+                                foreach (DataRow dr in dtbl.Rows)
                                 {
                                     intTranNo = GeneralFunctions.fnInt32(dr["TranNo"].ToString());
                                     intCID = GeneralFunctions.fnInt32(dr["CID"].ToString());
@@ -15933,14 +15353,18 @@ namespace OfflineRetailV2.UserControls.POSSection
                                     strTaxNM1 = dr["TaxNM1"].ToString();
                                     strTaxNM2 = dr["TaxNM2"].ToString();
                                     strTaxNM3 = dr["TaxNM3"].ToString();
-                                    strDiscountReason = dr["DiscountReason"].ToString();
+
                                     dblFees = GeneralFunctions.fnDouble(dr["Fees"].ToString());
                                     dblFeesTax = GeneralFunctions.fnDouble(dr["FeesTax"].ToString());
+
                                     dblFeesCoupon = GeneralFunctions.fnDouble(dr["FeesCoupon"].ToString());
                                     dblFeesCouponTax = GeneralFunctions.fnDouble(dr["FeesCouponTax"].ToString());
+
+                                    strDiscountReason = dr["DiscountReason"].ToString();
                                     strservice = dr["ServiceType"].ToString();
                                     intHeaderStatus = GeneralFunctions.fnInt32(dr["Status"].ToString());
                                     dblRentDeposit = GeneralFunctions.fnDouble(dr["RentDeposit"].ToString());
+
                                     dblRepairAmount = GeneralFunctions.fnDouble(dr["RepairAmount"].ToString());
                                     dblRepairAdvanceAmount = GeneralFunctions.fnDouble(dr["RepairAdvanceAmount"].ToString());
                                     if (dr["RepairDeliveryDate"].ToString() != "") strRepairDeliveryDate = GeneralFunctions.fnDate(dr["RepairDeliveryDate"].ToString()).ToShortDateString();
@@ -15951,192 +15375,211 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                                     if (Settings.POSIDRequired == "Y") strCustomerDOB = dr["CustomerDOB"].ToString();
                                 }
-
                                 if (intHeaderStatus == 17) dblOrderTotal = dblRepairAmount;
-
-                                DataTable ddtbl1 = new DataTable();
-                                DataTable ddtbl2 = new DataTable();
-                                DataTable ddtbl3 = new DataTable();
-                                DataTable ddtbl4 = new DataTable();
-                                DataTable ddtbl5 = new DataTable();
-
-                                OfflineRetailV2.Report.Sales.repInvMain drep_InvMain = new OfflineRetailV2.Report.Sales.repInvMain();
-                                OfflineRetailV2.Report.Sales.repInvHeader1 drep_InvHeader1 = new OfflineRetailV2.Report.Sales.repInvHeader1();
-                                OfflineRetailV2.Report.Sales.repInvHeader2 drep_InvHeader2 = new OfflineRetailV2.Report.Sales.repInvHeader2();
-                                OfflineRetailV2.Report.Sales.repInvLine drep_InvLine = new OfflineRetailV2.Report.Sales.repInvLine();
-                                OfflineRetailV2.Report.Sales.repInvSubtotal drep_InvSubtotal = new OfflineRetailV2.Report.Sales.repInvSubtotal();
-                                OfflineRetailV2.Report.Sales.repInvTax drep_InvTax = new OfflineRetailV2.Report.Sales.repInvTax();
-                                OfflineRetailV2.Report.Sales.repPPInvTendering drep_InvTendering = new OfflineRetailV2.Report.Sales.repPPInvTendering();
-                                OfflineRetailV2.Report.Sales.repInvGC drep_InvGC = new OfflineRetailV2.Report.Sales.repInvGC();
-                                OfflineRetailV2.Report.Sales.repInvMGC drep_InvMGC = new OfflineRetailV2.Report.Sales.repInvMGC();
-                                OfflineRetailV2.Report.Sales.repInvHA drep_InvHA = new OfflineRetailV2.Report.Sales.repInvHA();
-                                OfflineRetailV2.Report.Sales.repInvSC drep_InvSC = new OfflineRetailV2.Report.Sales.repInvSC();
-                                OfflineRetailV2.Report.Sales.repInvCC drep_InvCC = new OfflineRetailV2.Report.Sales.repInvCC();
-                                OfflineRetailV2.Report.Sales.repInvCoupon drep_InvCoupon = new OfflineRetailV2.Report.Sales.repInvCoupon();
-                                OfflineRetailV2.Report.Sales.repInvSign drep_InvSign = new OfflineRetailV2.Report.Sales.repInvSign();
-                                OfflineRetailV2.Report.Sales.repInvRentLine drep_InvRentLine = new OfflineRetailV2.Report.Sales.repInvRentLine();
-                                OfflineRetailV2.Report.Sales.repInvRentSubTotal drep_InvRentSubTotal = new OfflineRetailV2.Report.Sales.repInvRentSubTotal();
-                                OfflineRetailV2.Report.Sales.repInvRentReturnLine drep_InvRentReturnLine = new OfflineRetailV2.Report.Sales.repInvRentReturnLine();
-                                OfflineRetailV2.Report.Sales.repInvRentReturnSubTotal drep_InvRentReturnSubTotal = new OfflineRetailV2.Report.Sales.repInvRentReturnSubTotal();
-
-                                int prm = 0;
-                                PosDataObject.POS obcc01 = new PosDataObject.POS();
-                                obcc01.Connection = SystemVariables.Conn;
-                                prm = obcc01.GetTranIDFromInvoiceID(intINV);
-                                DataTable ccdtbl11 = new DataTable();
-                                PosDataObject.POS obcc11 = new PosDataObject.POS();
-                                obcc11.Connection = SystemVariables.Conn;
-                                ccdtbl11 = obcc11.FetchCardData(prm);
-                                foreach (DataRow ds1 in ccdtbl11.Rows)
+                                blDatacapManualEntry = IsDatacapManual(intTranNo);
+                                blCardPayment = IsCardPayment(intTranNo);
+                                blHouseAccountPayment = IsHAPayment(intTranNo);
+                                blFSTender = IsFSTendering(intTranNo);
+                                if (blCardPayment)
                                 {
-                                    if ((ds1["CardType"].ToString() == "Credit") || (ds1["CardType"].ToString() == "Credit Card")) CardType = "Credit";
-                                    if ((ds1["CardType"].ToString() == "Debit") || (ds1["CardType"].ToString() == "Debit Card")) CardType = "Debit";
-                                    if (ds1["CardType"].ToString() == "Mercury Gift Card") CardType = "Mercury";
-                                    if (ds1["CardType"].ToString() == "Precidia Gift Card") CardType = "Precidia";
-                                    if (ds1["CardType"].ToString() == "Datacap Gift Card") CardType = "Datacap";
-                                    if (ds1["CardType"].ToString() == "POSLink Gift Card") CardType = "POSLink";
-                                    if (ds1["CardType"].ToString() == "EBT") CardType = "EBT";
-
-                                    break;
-                                }
-
-                                if (((blCardPayment) && (Settings.IsDuplicateInvoice == "Y")) || (blDatacapManualEntry))
-                                {
-
-                                    drep_InvMain.subrepCC.ReportSource = drep_InvCC;
-                                    drep_InvCC.Report.DataSource = ccdtbl11;
-                                    drep_InvCC.rRef.Text = intINV.ToString();
-
-                                    drep_InvCC.rAct.DataBindings.Add("Text", ccdtbl11, "RefCardAct");
-                                    drep_InvCC.rCard.DataBindings.Add("Text", ccdtbl11, "RefCardLogo");
-
-                                    drep_InvCC.rApprCode.DataBindings.Add("Text", ccdtbl11, "RefCardAuthID");
-                                    drep_InvCC.rTranID.DataBindings.Add("Text", ccdtbl11, "RefCardTranID");
-                                    drep_InvCC.rAmt.DataBindings.Add("Text", ccdtbl11, "RefCardAuthAmount");
-
-
-                                    drep_InvCC.rsign1.Visible = true;
-                                    drep_InvCC.rsign2.Visible = true;
-
-                                    drep_InvCC.rsign3.Visible = true;
-                                    drep_InvCC.rTxt.Visible = true;
-                                    drep_InvMain.rCopy.Visible = true;
-                                    drep_InvMain.rCopy.Text = Properties.Resources.MERCHANT_COPY;
-
-                                    if (CardType == "Credit")
+                                    if ((Settings.POSCardPayment == "Y") && (Settings.PaymentGateway == 2))
                                     {
-                                        drep_InvCC.rTxt.Text = Properties.Resources.I_AGREE_TO_PAY_ABOVE_TOTAL_AMOUNT_ACCORDING_TO_CARD_ISSUER_AGREEMENT;
-                                        drep_InvCC.rlbl.Text = Properties.Resources.CREDIT_PURCHASE;
-                                    }
-                                    if (CardType == "Debit")
-                                    {
-                                        drep_InvCC.rsign1.Visible = false;
-                                        drep_InvCC.rsign2.Visible = false;
-                                        drep_InvCC.rsign3.Visible = false;
-                                        drep_InvCC.rTxt.Text = Properties.Resources.PIN_USED + "\n" + Properties.Resources.SIGNATURE_NOT_REQUIRED;
-                                        drep_InvCC.rlbl.Text = Properties.Resources.DEBIT_PURCHASE;
+                                        bool b1 = IsMercuryCardPayment(intTranNo);
+                                        if (b1)
+                                        {
+                                            double amt = GetMercuryCardPaymentAmount(intTranNo);
+                                            if (amt < Settings.MercurySignAmount) MercuryCardPaymentCheck = true;
+                                        }
                                     }
                                 }
 
-                                drep_InvMain.rReprint.Text = "";
+
+                                blRepairPrint = (strservice == "Repair") ? true : false;
+
+                                DataTable dtbl1 = new DataTable();
+                                DataTable dtbl2 = new DataTable();
+                                DataTable dtbl3 = new DataTable();
+                                DataTable dtbl4 = new DataTable();
+                                DataTable dtbl5 = new DataTable();
+
+                                OfflineRetailV2.Report.Sales.repInvMain rep_InvMain = new OfflineRetailV2.Report.Sales.repInvMain();
+                                OfflineRetailV2.Report.Sales.repInvHeader1 rep_InvHeader1 = new OfflineRetailV2.Report.Sales.repInvHeader1();
+                                OfflineRetailV2.Report.Sales.repInvHeader2 rep_InvHeader2 = new OfflineRetailV2.Report.Sales.repInvHeader2();
+                                OfflineRetailV2.Report.Sales.repInvLine rep_InvLine = new OfflineRetailV2.Report.Sales.repInvLine();
+                                OfflineRetailV2.Report.Sales.repInvSubtotal rep_InvSubtotal = new OfflineRetailV2.Report.Sales.repInvSubtotal();
+                                OfflineRetailV2.Report.Sales.repInvRentLine rep_InvRentLine = new OfflineRetailV2.Report.Sales.repInvRentLine();
+                                OfflineRetailV2.Report.Sales.repInvRentSubTotal rep_InvRentSubTotal = new OfflineRetailV2.Report.Sales.repInvRentSubTotal();
+                                OfflineRetailV2.Report.Sales.repInvRentReturnLine rep_InvRentReturnLine = new OfflineRetailV2.Report.Sales.repInvRentReturnLine();
+                                OfflineRetailV2.Report.Sales.repInvRentReturnSubTotal rep_InvRentReturnSubTotal = new OfflineRetailV2.Report.Sales.repInvRentReturnSubTotal();
+                                OfflineRetailV2.Report.Sales.repInvTax rep_InvTax = new OfflineRetailV2.Report.Sales.repInvTax();
+                                OfflineRetailV2.Report.Sales.repPPInvTendering rep_InvTendering = new OfflineRetailV2.Report.Sales.repPPInvTendering();
+                                OfflineRetailV2.Report.Sales.repInvGC rep_InvGC = new OfflineRetailV2.Report.Sales.repInvGC();
+                                OfflineRetailV2.Report.Sales.repInvMGC rep_InvMGC = new OfflineRetailV2.Report.Sales.repInvMGC();
+                                OfflineRetailV2.Report.Sales.repInvCC rep_InvCC = new OfflineRetailV2.Report.Sales.repInvCC();
+                                OfflineRetailV2.Report.Sales.repInvHA rep_InvHA = new OfflineRetailV2.Report.Sales.repInvHA();
+                                OfflineRetailV2.Report.Sales.repInvSC rep_InvSC = new OfflineRetailV2.Report.Sales.repInvSC();
+
+                                OfflineRetailV2.Report.Sales.repInvSign rep_InvSign = new OfflineRetailV2.Report.Sales.repInvSign();
+                                OfflineRetailV2.Report.Sales.repInvCoupon rep_InvCoupon = new OfflineRetailV2.Report.Sales.repInvCoupon();
+                                rep_InvMain.rReprint.Text = "";
                                 if (Settings.ReceiptFooter == "")
                                 {
-                                    drep_InvMain.rReportFooter.HeightF = 1.0f;
-                                    drep_InvMain.rReportFooter.LocationF = new System.Drawing.PointF(8, 2);
-                                    drep_InvMain.xrBarCode.LocationF = new System.Drawing.PointF(8, 5);
-                                    drep_InvMain.rCopy.LocationF = new System.Drawing.PointF(567, 5);
+                                    rep_InvMain.rReportFooter.HeightF = 1.0f;
+                                    rep_InvMain.rReportFooter.LocationF = new PointF(8, 2);
+                                    rep_InvMain.xrBarCode.LocationF = new PointF(8, 5);
+                                    rep_InvMain.rCopy.LocationF = new PointF(567, 5);
 
-                                    drep_InvMain.xrShape1.LocationF = new System.Drawing.PointF(581, 25);
-                                    drep_InvMain.xrPageInfo2.LocationF = new System.Drawing.PointF(594, 25);
-                                    drep_InvMain.xrPageInfo1.LocationF = new System.Drawing.PointF(681, 25);
-                                    drep_InvMain.xrShape2.LocationF = new System.Drawing.PointF(725, 25);
+                                    rep_InvMain.xrShape1.LocationF = new PointF(581, 25);
+                                    rep_InvMain.xrPageInfo2.LocationF = new PointF(594, 25);
+                                    rep_InvMain.xrPageInfo1.LocationF = new PointF(681, 25);
+                                    rep_InvMain.xrShape2.LocationF = new PointF(725, 25);
 
-                                    drep_InvMain.ReportFooter.Height = 60;
-                                    drep_InvMain.rReportFooter.Text = Settings.ReceiptFooter;
+                                    rep_InvMain.ReportFooter.Height = 60;
+                                    rep_InvMain.rReportFooter.Text = Settings.ReceiptFooter;
                                 }
                                 else
                                 {
-                                    drep_InvMain.ReportFooter.Height = 91;
-                                    drep_InvMain.rReportFooter.Text = Settings.ReceiptFooter;
+                                    rep_InvMain.ReportFooter.Height = 91;
+                                    rep_InvMain.rReportFooter.Text = Settings.ReceiptFooter;
+
                                 }
 
-                                drep_InvMain.subrepH1.ReportSource = drep_InvHeader1;
-                                drep_InvHeader1.Report.DataSource = ddtbl;
-                                drep_InvHeader1.rReprint.Text = "";
+                                if (blCardPayment)
+                                {
+                                    if (blCardPayment)
+                                    {
+                                        int prm = 0;
+                                        PosDataObject.POS obcc0 = new PosDataObject.POS();
+                                        obcc0.Connection = SystemVariables.Conn;
+                                        prm = obcc0.GetTranIDFromInvoiceID(intINV);
+                                        DataTable ccdtbl1 = new DataTable();
+                                        PosDataObject.POS obcc1 = new PosDataObject.POS();
+                                        obcc1.Connection = SystemVariables.Conn;
+                                        ccdtbl1 = obcc1.FetchCardData(prm);
+                                        foreach (DataRow ds in ccdtbl1.Rows)
+                                        {
+                                            if ((ds["CardType"].ToString() == "Credit") || (ds["CardType"].ToString() == "Credit Card")) CardType = "Credit";
+                                            if ((ds["CardType"].ToString() == "Debit") || (ds["CardType"].ToString() == "Debit Card")) CardType = "Debit";
+                                            if (ds["CardType"].ToString() == "Mercury Gift Card") CardType = "Mercury";
+                                            if (ds["CardType"].ToString() == "Precidia Gift Card") CardType = "Precidia";
+                                            if (ds["CardType"].ToString() == "Datacap Gift Card") CardType = "Datacap";
+                                            if (ds["CardType"].ToString() == "POSLink Gift Card") CardType = "POSLink";
+                                            if (ds["CardType"].ToString() == "EBT") CardType = "EBT";
 
-                                GeneralFunctions.MakeReportWatermark(drep_InvMain);
-                                drep_InvHeader1.rReportHeaderCompany.Text = Settings.ReceiptHeader_Company;
-                                drep_InvHeader1.rReportHeader.Text = Settings.ReceiptHeader_Address;
+                                            break;
+                                        }
+                                        rep_InvMain.subrepCC.ReportSource = rep_InvCC;
+                                        rep_InvCC.Report.DataSource = ccdtbl1;
+                                        rep_InvCC.rRef.Text = intINV.ToString();
 
-                                WO = FetchWorkorderNo(intINV);
+                                        rep_InvCC.rAct.DataBindings.Add("Text", ccdtbl1, "RefCardAct");
+                                        rep_InvCC.rCard.DataBindings.Add("Text", ccdtbl1, "RefCardLogo");
+
+                                        rep_InvCC.rApprCode.DataBindings.Add("Text", ccdtbl1, "RefCardAuthID");
+                                        rep_InvCC.rTranID.DataBindings.Add("Text", ccdtbl1, "RefCardTranID");
+                                        rep_InvCC.rAmt.DataBindings.Add("Text", ccdtbl1, "RefCardAuthAmount");
+
+
+                                        rep_InvCC.rsign1.Visible = true;
+                                        rep_InvCC.rsign2.Visible = true;
+
+                                        rep_InvCC.rsign3.Visible = true;
+                                        rep_InvCC.rTxt.Visible = true;
+                                        rep_InvMain.rCopy.Visible = true;
+                                        rep_InvMain.rCopy.Text = Properties.Resources.CARDHOLDER_COPY;
+
+                                        if ((CardType == "Credit") || (CardType == "Credit Card"))
+                                        {
+                                            rep_InvCC.rTxt.Text = Properties.Resources.I_AGREE_TO_PAY_ABOVE_TOTAL_AMOUNT_ACCORDING_TO_CARD_ISSUER_AGREEMENT;
+                                            rep_InvCC.rlbl.Text = Properties.Resources.CREDIT_PURCHASE;
+                                        }
+                                        if ((CardType == "Debit") || (CardType == "Debit Card"))
+                                        {
+                                            rep_InvCC.rsign1.Visible = false;
+                                            rep_InvCC.rsign2.Visible = false;
+                                            rep_InvCC.rsign3.Visible = false;
+                                            rep_InvCC.rTxt.Text = Properties.Resources.PIN_USED + "\n" + Properties.Resources.SIGNATURE_NOT_REQUIRED;
+                                            rep_InvCC.rlbl.Text = Properties.Resources.DEBIT_PURCHASE;
+                                        }
+                                    }
+                                }
+                                rep_InvMain.subrepH1.ReportSource = rep_InvHeader1;
+                                rep_InvHeader1.Report.DataSource = dtbl;
+                                rep_InvHeader1.rReprint.Text = "";
+                                GeneralFunctions.MakeReportWatermark(rep_InvMain);
+                                rep_InvHeader1.rReportHeaderCompany.Text = Settings.ReceiptHeader_Company;
+                                rep_InvHeader1.rReportHeader.Text = Settings.ReceiptHeader_Address;
+                                rep_InvHeader1.rTraining.Visible = Settings.PrintTrainingMode == "Y";
+                                if (strservice == "Sales") rep_InvHeader1.rRefundCaption.Visible = dblOrderTotal < 0;
+                                int WO = FetchWorkorderNo(intINV);
                                 if (WO != 0)
                                 {
-                                    drep_InvHeader1.rType.Text = Properties.Resources.Work_Order__ + WO.ToString() + "    " + Properties.Resources.Date + " : " + GeneralFunctions.fnDate(FetchWorkorderDate(intINV)).ToString(SystemVariables.DateFormat + " hh:mm:ss tt");
+                                    rep_InvHeader1.rType.Text = Properties.Resources.Work_Order__ + WO.ToString() + "    " + Properties.Resources.Date + " : " + GeneralFunctions.fnDate(FetchWorkorderDate(intINV)).ToString(SystemVariables.DateFormat + " hh:mm:ss tt");
                                 }
                                 else
                                 {
-                                    drep_InvHeader1.rType.Text = "";
+                                    rep_InvHeader1.rType.Text = "";
                                 }
 
                                 if (strservice == "Rent")
                                 {
-                                    if (intHeaderStatus == 15) drep_InvHeader1.rType.Text = Properties.Resources.Rent_Issued;
-                                    if (intHeaderStatus == 16) drep_InvHeader1.rType.Text = Properties.Resources.Rent_Item_Returned;
+                                    if (intHeaderStatus == 15) rep_InvHeader1.rType.Text = Properties.Resources.Rent_Issued;
+                                    if (intHeaderStatus == 16) rep_InvHeader1.rType.Text = Properties.Resources.Rent_Item_Returned;
                                 }
 
-                                RprParent = 0;
-
+                                int RprParent = 0;
                                 if (strservice == "Repair")
                                 {
                                     if (intHeaderStatus == 17)
                                     {
-                                        if (strRepairDeliveryDate != "") drep_InvHeader1.rType.Text = Properties.Resources.Repair_In + "      " + Properties.Resources.Expected_Delivety_Date__ + " : " + strRepairDeliveryDate;
-                                        else drep_InvHeader1.rType.Text = Properties.Resources.Repair_In;
+                                        if (strRepairDeliveryDate != "") rep_InvHeader1.rType.Text = Properties.Resources.Repair_In + "      " + Properties.Resources.Expected_Delivety_Date__ + " : " + strRepairDeliveryDate;
+                                        else rep_InvHeader1.rType.Text = Properties.Resources.Repair_In;
                                     }
                                     if (intHeaderStatus == 18)
                                     {
-                                        drep_InvHeader1.rType.Text = Properties.Resources.Repair_Delivered;
+                                        rep_InvHeader1.rType.Text = Properties.Resources.Repair_Delivered;
                                         RprParent = FetchRepairParentID(intINV);
                                     }
                                 }
-                                drep_InvHeader1.rOrderNo.Text = intINV.ToString();
+                                rep_InvHeader1.rOrderNo.Text = intINV.ToString();
                                 if (Settings.PrintLogoInReceipt == "Y")
                                 {
-                                    if (!boolnulllogo) drep_InvHeader1.rPic.DataBindings.Add("Image", ddtbl, "Logo");
+                                    if (!boolnulllogo) rep_InvHeader1.rPic.DataBindings.Add("Image", dtbl, "Logo");
                                 }
-                                drep_InvHeader1.rOrderDate.DataBindings.Add("Text", ddtbl, "TransDate");
-                                if (strservice == "Sales") drep_InvHeader1.rTraining.Visible = Settings.PrintTrainingMode == "Y";
-                                drep_InvHeader1.rRefundCaption.Visible = dblOrderTotal < 0;
-                                drep_InvMain.xrBarCode.Text = intINV.ToString();
+                                rep_InvHeader1.rOrderDate.DataBindings.Add("Text", dtbl, "TransDate");
+
+                                rep_InvMain.xrBarCode.Text = intINV.ToString();
 
                                 if ((intHeaderStatus == 17) || (intHeaderStatus == 18))
                                 {
-                                    drep_InvHeader1.rOrderDate.DataBindings.Add("Text", ddtbl, "RepairDateIn");
+                                    rep_InvHeader1.rOrderDate.DataBindings.Add("Text", dtbl, "RepairDateIn");
                                 }
+
+
                                 if (intCID > 0)
                                 {
-                                    drep_InvMain.subrepH2.ReportSource = drep_InvHeader2;
-                                    drep_InvHeader2.Report.DataSource = ddtbl;
-                                    drep_InvHeader2.rCustID.DataBindings.Add("Text", ddtbl, "CustID");
-                                    drep_InvHeader2.rCustName.DataBindings.Add("Text", ddtbl, "CustName");
-                                    drep_InvHeader2.rCompany.DataBindings.Add("Text", ddtbl, "CustCompany");
+                                    rep_InvMain.subrepH2.ReportSource = rep_InvHeader2;
+                                    rep_InvHeader2.Report.DataSource = dtbl;
+                                    rep_InvHeader2.rCustID.DataBindings.Add("Text", dtbl, "CustID");
+                                    rep_InvHeader2.rCustName.DataBindings.Add("Text", dtbl, "CustName");
+                                    rep_InvHeader2.rCompany.DataBindings.Add("Text", dtbl, "CustCompany");
 
                                     if (intHeaderStatus == 3)
                                     {
                                         if (strCustomerDOB != "")
                                         {
-                                            drep_InvHeader2.rlCustDOB.Text = Properties.Resources.Date_of_Birth;
-                                            drep_InvHeader2.rCustDOB.Text = GeneralFunctions.fnDate(strCustomerDOB).ToString(SystemVariables.DateFormat);
+                                            rep_InvHeader2.rlCustDOB.Text = Properties.Resources.Date_of_Birth;
+                                            rep_InvHeader2.rCustDOB.Text = GeneralFunctions.fnDate(strCustomerDOB).ToString(SystemVariables.DateFormat);
                                         }
                                     }
 
                                     if ((intHeaderStatus == 17) || (intHeaderStatus == 18))
                                     {
-                                        drep_InvHeader2.rlCustID.Text = Properties.Resources.Ph_;
-                                        drep_InvHeader2.rCustID.DataBindings.Add("Text", dtbl, "CustMobile");
+                                        rep_InvHeader2.rlCustID.Text = Properties.Resources.Ph_;
+                                        rep_InvHeader2.rCustID.DataBindings.Add("Text", dtbl, "CustMobile");
 
-                                        drep_InvHeader2.rlCompany.DataBindings.Add("Text", dtbl, "RepairItemName");
-                                        drep_InvHeader2.rCompany.DataBindings.Add("Text", dtbl, "RepairItemSlNo");
+                                        rep_InvHeader2.rlCompany.DataBindings.Add("Text", dtbl, "RepairItemName");
+                                        rep_InvHeader2.rCompany.DataBindings.Add("Text", dtbl, "RepairItemSlNo");
                                     }
                                 }
                                 else
@@ -16145,84 +15588,917 @@ namespace OfflineRetailV2.UserControls.POSSection
                                     {
                                         if (strCustomerDOB != "")
                                         {
-                                            drep_InvMain.subrepH2.ReportSource = drep_InvHeader2;
-                                            drep_InvHeader2.Report.DataSource = ddtbl;
-                                            drep_InvHeader2.rCustName.Text = "";
-                                            drep_InvHeader2.rCustID.Text = "";
-                                            drep_InvHeader2.rCompany.Text = "";
-                                            drep_InvHeader2.rlCustName.Text = "";
-                                            drep_InvHeader2.rlCustID.Text = "";
-                                            drep_InvHeader2.rlCompany.Text = "";
+                                            rep_InvMain.subrepH2.ReportSource = rep_InvHeader2;
+                                            rep_InvHeader2.Report.DataSource = dtbl;
+                                            rep_InvHeader2.rCustName.Text = "";
+                                            rep_InvHeader2.rCustID.Text = "";
+                                            rep_InvHeader2.rCompany.Text = "";
+                                            rep_InvHeader2.rlCustName.Text = "";
+                                            rep_InvHeader2.rlCustID.Text = "";
+                                            rep_InvHeader2.rlCompany.Text = "";
 
                                             if (intHeaderStatus == 3)
                                             {
                                                 if (strCustomerDOB != "")
                                                 {
-                                                    drep_InvHeader2.rlCustDOB.Text = Properties.Resources.Date_of_Birth;
-                                                    drep_InvHeader2.rCustDOB.Text = GeneralFunctions.fnDate(strCustomerDOB).ToString(SystemVariables.DateFormat);
+                                                    rep_InvHeader2.rlCustDOB.Text = Properties.Resources.Date_of_Birth;
+                                                    rep_InvHeader2.rCustDOB.Text = GeneralFunctions.fnDate(strCustomerDOB).ToString(SystemVariables.DateFormat);
                                                 }
                                             }
                                         }
                                     }
                                 }
 
-                                PosDataObject.POS dobjPOS2 = new PosDataObject.POS();
-                                dobjPOS2.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                                if (intHeaderStatus != 18) ddtbl1 = dobjPOS2.FetchInvoiceDetails1(intINV, dblOrderTotal < 0 ? true : false, Settings.TaxInclusive);
-                                else ddtbl1 = dobjPOS2.FetchInvoiceDetails1(RprParent, dblOrderTotal < 0 ? true : false, Settings.TaxInclusive);
-                                RearrangeForTaggedItemInInvoice(ddtbl1);
-                                RearrangeForLineDisplay(ddtbl1);
-
+                                PosDataObject.POS objPOS2 = new PosDataObject.POS();
+                                objPOS2.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                if (intHeaderStatus != 18) dtbl1 = objPOS2.FetchInvoiceDetails1(intINV, dblOrderTotal < 0 ? true : false, Settings.TaxInclusive);
+                                else dtbl1 = objPOS2.FetchInvoiceDetails1(RprParent, dblOrderTotal < 0 ? true : false, Settings.TaxInclusive);
+                                RearrangeForTaggedItemInInvoice(dtbl1);
+                                RearrangeForLineDisplay(dtbl1);
                                 if ((intHeaderStatus == 16) && (calcrent == "Y"))
                                 {
-                                    foreach (DataRow dd in ddtbl1.Rows)
+                                    foreach (DataRow d in dtbl1.Rows)
                                     {
-                                        dd["Qty"] = -GeneralFunctions.fnDouble(dd["Qty"].ToString());
-                                        dd["TotalPrice"] = -GeneralFunctions.fnDouble(dd["TotalPrice"].ToString());
+                                        d["Qty"] = -GeneralFunctions.fnDouble(d["Qty"].ToString());
+                                        d["TotalPrice"] = -GeneralFunctions.fnDouble(d["TotalPrice"].ToString());
                                     }
                                 }
-
                                 if (strservice == "Rent")
                                 {
-                                    /*
                                     if (intHeaderStatus == 15) // issue
                                     {
-                                        drep_InvMain.subrepLine.ReportSource = drep_InvRentLine;
-                                        drep_InvRentLine.DecimalPlace = Settings.DecimalPlace;
-                                        drep_InvRentLine.Report.DataSource = dtbl1;
-                                        drep_InvRentLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
-                                        drep_InvRentLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
-                                        drep_InvRentLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
-                                        drep_InvRentLine.rDiscTxt.DataBindings.Add("Text", dtbl1, "DiscountText");
-                                        drep_InvRentLine.rlPrice.DataBindings.Add("Text", dtbl1, "NormalPrice");
-                                        drep_InvRentLine.rlDiscount.DataBindings.Add("Text", dtbl1, "Discount");
-                                        drep_InvRentLine.rlSurcharge.DataBindings.Add("Text", dtbl1, "Price");
-                                        drep_InvRentLine.rlTotal.DataBindings.Add("Text", dtbl1, "TotalPrice");
+                                        rep_InvMain.subrepLine.ReportSource = rep_InvRentLine;
+                                        rep_InvRentLine.DecimalPlace = Settings.DecimalPlace;
+                                        rep_InvRentLine.Report.DataSource = dtbl1;
+                                        rep_InvRentLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
+                                        rep_InvRentLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
+                                        rep_InvRentLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
+                                        rep_InvRentLine.rDiscTxt.DataBindings.Add("Text", dtbl1, "DiscountText");
+                                        rep_InvRentLine.rlPrice.DataBindings.Add("Text", dtbl1, "NormalPrice");
+                                        rep_InvRentLine.rlDiscount.DataBindings.Add("Text", dtbl1, "Discount");
+                                        rep_InvRentLine.rlSurcharge.DataBindings.Add("Text", dtbl1, "Price");
+                                        rep_InvRentLine.rlTotal.DataBindings.Add("Text", dtbl1, "TotalPrice");
+                                        rep_InvLine.rManualWeight.DataBindings.Add("Text", dtbl1, "ExtraValue1");
 
                                         if (Settings.ShowFeesInReceipt == "Y")
                                         {
-                                            drep_InvRentLine.rFeesTxt.Visible = true;
-                                            drep_InvRentLine.rFeesTxt.DataBindings.Add("Text", dtbl1, "FeesText");
+                                            rep_InvRentLine.rFeesTxt.Visible = true;
+                                            rep_InvRentLine.rFeesTxt.DataBindings.Add("Text", dtbl1, "FeesText");
                                         }
                                         else
                                         {
-                                            drep_InvRentLine.rFeesTxt.Visibility=Visibility.Collapsed;
+                                            rep_InvRentLine.rFeesTxt.Visible = false;
                                         }
                                     }
                                     if (intHeaderStatus == 16) // return
                                     {
                                         if (calcrent == "N")
                                         {
-                                            drep_InvMain.subrepLine.ReportSource = drep_InvRentReturnLine;
-                                            drep_InvRentReturnLine.DecimalPlace = Settings.DecimalPlace;
-                                            drep_InvRentReturnLine.Report.DataSource = dtbl1;
-                                            drep_InvRentReturnLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
-                                            drep_InvRentReturnLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
-                                            drep_InvRentReturnLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
-                                            drep_InvRentReturnLine.rlAmt.Visibility=Visibility.Collapsed;
-                                            drep_InvRentReturnLine.xrTableCell2.Visibility=Visibility.Collapsed;
+                                            rep_InvMain.subrepLine.ReportSource = rep_InvRentReturnLine;
+                                            rep_InvRentReturnLine.DecimalPlace = Settings.DecimalPlace;
+                                            rep_InvRentReturnLine.Report.DataSource = dtbl1;
+                                            rep_InvRentReturnLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
+                                            rep_InvRentReturnLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
+                                            rep_InvRentReturnLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
+                                            rep_InvRentReturnLine.rlAmt.Visible = false;
+                                            rep_InvRentReturnLine.xrTableCell2.Visible = false;
                                         }
                                         if (calcrent == "Y")
+                                        {
+                                            rep_InvMain.subrepLine.ReportSource = rep_InvRentLine;
+                                            rep_InvRentLine.DecimalPlace = Settings.DecimalPlace;
+                                            rep_InvRentLine.Report.DataSource = dtbl1;
+                                            rep_InvRentLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
+                                            rep_InvRentLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
+                                            rep_InvRentLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
+                                            rep_InvRentLine.rDiscTxt.DataBindings.Add("Text", dtbl1, "DiscountText");
+                                            rep_InvRentLine.rlPrice.DataBindings.Add("Text", dtbl1, "NormalPrice");
+                                            rep_InvRentLine.rlDiscount.DataBindings.Add("Text", dtbl1, "Discount");
+                                            rep_InvRentLine.rlSurcharge.DataBindings.Add("Text", dtbl1, "Price");
+                                            rep_InvRentLine.rlTotal.DataBindings.Add("Text", dtbl1, "TotalPrice");
+                                            if (Settings.ShowFeesInReceipt == "Y")
+                                            {
+                                                rep_InvRentLine.rFeesTxt.Visible = true;
+                                                rep_InvRentLine.rFeesTxt.DataBindings.Add("Text", dtbl1, "FeesText");
+                                            }
+                                            else
+                                            {
+                                                rep_InvRentLine.rFeesTxt.Visible = false;
+                                            }
+                                        }
+                                    }
+                                }
+                                else if (strservice == "Repair")
+                                {
+                                    if (intHeaderStatus == 17) // issue
+                                    {
+                                        rep_InvMain.subrepLine.ReportSource = rep_InvRentLine;
+                                        rep_InvRentLine.DecimalPlace = Settings.DecimalPlace;
+                                        rep_InvRentLine.Report.DataSource = dtbl1;
+                                        rep_InvRentLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
+                                        rep_InvRentLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
+                                        rep_InvRentLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
+                                        rep_InvRentLine.rDiscTxt.DataBindings.Add("Text", dtbl1, "DiscountText");
+                                        rep_InvRentLine.rlPrice.DataBindings.Add("Text", dtbl1, "NormalPrice");
+                                        rep_InvRentLine.rlDiscount.DataBindings.Add("Text", dtbl1, "Discount");
+                                        rep_InvRentLine.rlSurcharge.DataBindings.Add("Text", dtbl1, "Price");
+                                        rep_InvRentLine.rlTotal.DataBindings.Add("Text", dtbl1, "TotalPrice");
+                                        if (Settings.ShowFeesInReceipt == "Y")
+                                        {
+                                            rep_InvRentLine.rFeesTxt.Visible = true;
+                                            rep_InvRentLine.rFeesTxt.DataBindings.Add("Text", dtbl1, "FeesText");
+                                        }
+                                        else
+                                        {
+                                            rep_InvRentLine.rFeesTxt.Visible = false;
+                                        }
+                                    }
+                                    if (intHeaderStatus == 18) // return
+                                    {
+                                        rep_InvMain.subrepLine.ReportSource = rep_InvRentReturnLine;
+                                        rep_InvRentReturnLine.DecimalPlace = Settings.DecimalPlace;
+                                        rep_InvRentReturnLine.Report.DataSource = dtbl1;
+                                        rep_InvRentReturnLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
+                                        rep_InvRentReturnLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
+                                        rep_InvRentReturnLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
+                                        rep_InvRentReturnLine.rlAmt.DataBindings.Add("Text", dtbl1, "TotalPrice");
+                                    }
+                                }
+                                else
+                                {
+                                    rep_InvMain.subrepLine.ReportSource = rep_InvLine;
+                                    rep_InvLine.DecimalPlace = Settings.DecimalPlace;
+                                    rep_InvLine.Report.DataSource = dtbl1;
+                                    rep_InvLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
+                                    rep_InvLine.rlSKU.DataBindings.Add("Text", dtbl1, "SKU");
+                                    rep_InvLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
+                                    rep_InvLine.rDiscTxt.DataBindings.Add("Text", dtbl1, "DiscountText");
+                                    rep_InvLine.rlPrice.DataBindings.Add("Text", dtbl1, "NormalPrice");
+                                    rep_InvLine.rlDiscount.DataBindings.Add("Text", dtbl1, "Discount");
+                                    rep_InvLine.rlSurcharge.DataBindings.Add("Text", dtbl1, "Price");
+                                    rep_InvLine.rlTotal.DataBindings.Add("Text", dtbl1, "TotalPrice");
+                                    rep_InvLine.rManualWeight.DataBindings.Add("Text", dtbl1, "ExtraValue1");
+                                    if (Settings.ShowFeesInReceipt == "Y")
+                                    {
+                                        rep_InvLine.rFeesTxt.Visible = true;
+                                        rep_InvLine.rFeesTxt.DataBindings.Add("Text", dtbl1, "FeesText");
+                                    }
+                                    else
+                                    {
+                                        rep_InvLine.rFeesTxt.Visible = false;
+                                    }
+                                }
+
+                                foreach (DataRow dr12 in dtbl1.Rows)
+                                {
+                                    dblOrderSubtotal = dblOrderSubtotal + GeneralFunctions.fnDouble(dr12["TotalPrice"].ToString()) + GeneralFunctions.fnDouble(dr12["Discount"].ToString());
+                                }
+
+                                //dblOrderSubtotal = Settings.TaxInclusive == "N" ? dblOrderSubtotal : dblOrderSubtotal - dblTax;
+
+                                if (strservice == "Rent")
+                                {
+                                    if (intHeaderStatus == 15) // issue
+                                    {
+                                        rep_InvMain.subrepSubtotal.ReportSource = rep_InvRentSubTotal;
+                                        rep_InvRentSubTotal.DecimalPlace = Settings.DecimalPlace;
+                                        rep_InvRentSubTotal.rSubTotal.Text = dblOrderSubtotal.ToString();
+                                        rep_InvRentSubTotal.rDeposit.Text = dblRentDeposit.ToString();
+                                        rep_InvRentSubTotal.rDiscount.Text = dblDiscount.ToString();
+                                        rep_InvRentSubTotal.DR = strDiscountReason;
+                                        rep_InvRentSubTotal.rTax.Text = dblTax.ToString();
+                                    }
+
+                                    if (intHeaderStatus == 16) // return
+                                    {
+                                        if (calcrent == "N")
+                                        {
+                                            if (dblOrderTotal != 0)
+                                            {
+                                                rep_InvMain.subrepSubtotal.ReportSource = rep_InvRentReturnSubTotal;
+                                                rep_InvRentReturnSubTotal.DecimalPlace = Settings.DecimalPlace;
+                                                rep_InvRentReturnSubTotal.rReturnDeposit.Text = dblOrderTotal.ToString();
+                                            }
+                                        }
+
+                                        if (calcrent == "Y")
+                                        {
+                                            rep_InvMain.subrepSubtotal.ReportSource = rep_InvRentReturnSubTotal;
+                                            rep_InvRentReturnSubTotal.DecimalPlace = Settings.DecimalPlace;
+                                            rep_InvRentReturnSubTotal.rReturnDeposit.Text = (-dblRentDeposit).ToString();
+                                        }
+                                    }
+                                }
+                                else if (strservice == "Repair")
+                                {
+                                    if (intHeaderStatus == 17) // issue
+                                    {
+                                        rep_InvMain.subrepSubtotal.ReportSource = rep_InvRentSubTotal;
+                                        rep_InvRentSubTotal.DecimalPlace = Settings.DecimalPlace;
+                                        rep_InvRentSubTotal.rSubTotal.Text = dblOrderSubtotal.ToString();
+                                        rep_InvRentSubTotal.rDeposit.Text = dblRentDeposit.ToString();
+                                        rep_InvRentSubTotal.rDiscount.Text = dblDiscount.ToString();
+                                        rep_InvRentSubTotal.DR = strDiscountReason;
+                                        rep_InvRentSubTotal.rw1.Visible = false;
+                                        rep_InvRentSubTotal.rw2.Visible = false;
+                                        rep_InvRentSubTotal.rTax.Text = dblTax.ToString();
+                                    }
+                                }
+                                else
+                                {
+                                    rep_InvMain.subrepSubtotal.ReportSource = rep_InvSubtotal;
+                                    rep_InvSubtotal.DecimalPlace = Settings.DecimalPlace;
+                                    rep_InvSubtotal.rSubTotal.Text = dblOrderSubtotal.ToString();
+                                    rep_InvSubtotal.rDiscount.Text = dblDiscount.ToString();
+                                    rep_InvSubtotal.DR = strDiscountReason;
+                                    rep_InvSubtotal.rTax.Text = dblTax.ToString();
+
+
+                                }
+
+                                if (dblTax != 0)
+                                {
+                                    dtbl2.Columns.Add("Name", System.Type.GetType("System.String"));
+                                    dtbl2.Columns.Add("Amount", System.Type.GetType("System.String"));
+
+                                    if (dblTax1 != 0)
+                                    {
+                                        dtbl2.Rows.Add(new object[] { strTaxNM1, dblTax1.ToString() });
+                                    }
+
+                                    if (dblTax2 != 0)
+                                    {
+                                        dtbl2.Rows.Add(new object[] { strTaxNM2, dblTax2.ToString() });
+                                    }
+
+                                    if (dblTax3 != 0)
+                                    {
+                                        dtbl2.Rows.Add(new object[] { strTaxNM3, dblTax3.ToString() });
+                                    }
+
+                                    if (dblDTax != 0)
+                                    {
+                                        dtbl2.Rows.Add(new object[] { "Dest. Tax: " + strDTaxNM, dblDTax.ToString() });
+                                    }
+
+                                    rep_InvMain.subrepTax.ReportSource = rep_InvTax;
+                                    rep_InvTax.DecimalPlace = Settings.DecimalPlace;
+
+                                    rep_InvTax.Report.DataSource = dtbl2;
+                                    rep_InvTax.rDTax1.DataBindings.Add("Text", dtbl2, "Name");
+                                    rep_InvTax.rDTax2.DataBindings.Add("Text", dtbl2, "Amount");
+                                }
+
+                                PosDataObject.POS objPOS23 = new PosDataObject.POS();
+                                objPOS23.Connection = new SqlConnection(SystemVariables.ConnectionString);
+
+                                if (intHeaderStatus != 18) dtbl5 = objPOS23.FetchInvoiceCoupons(intINV);
+                                else dtbl5 = objPOS23.FetchInvoiceCoupons(RprParent);
+
+                                if (dtbl5.Rows.Count > 0)
+                                {
+                                    rep_InvMain.subrepCoupon.ReportSource = rep_InvCoupon;
+                                    rep_InvCoupon.DecimalPlace = Settings.DecimalPlace;
+                                    rep_InvCoupon.Report.DataSource = dtbl5;
+                                    rep_InvCoupon.rAmt.Text = dblCoupon.ToString();
+                                    rep_InvCoupon.rDTax1.DataBindings.Add("Text", dtbl5, "Name");
+                                    rep_InvCoupon.rDTax2.DataBindings.Add("Text", dtbl5, "Amount");
+                                }
+
+                                PosDataObject.POS objPOS4 = new PosDataObject.POS();
+                                objPOS4.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                dtbl3 = objPOS4.FetchInvoiceTender(intTranNo);
+                                dtbl3 = RearrangeTenderForCashBack(intTranNo, dtbl3);
+
+                                bool boolHATender = false;
+                                bool boolSCrdtTender = false;
+
+                                double dblTenderAmt = 0;
+                                int TenderCount = 0;
+                                TenderCount = dtbl3.Rows.Count;
+                                foreach (DataRow dr1 in dtbl3.Rows)
+                                {
+                                    if (dr1["DisplayAs"].ToString() == "Debit Card Total") continue;
+                                    dblTenderAmt = dblTenderAmt + GeneralFunctions.fnDouble(dr1["Amount"].ToString());
+
+                                    if (dr1["Name"].ToString() == "House Account") boolHATender = true;
+                                    if (dr1["Name"].ToString() == "Store Credit") boolSCrdtTender = true;
+                                }
+
+                                rep_InvMain.subrepTender.ReportSource = rep_InvTendering;
+                                rep_InvTendering.Report.DataSource = dtbl3;
+                                rep_InvTendering.DecimalPlace = Settings.DecimalPlace;
+
+                                if (boolHATender && (Settings.HouseAccountBalanceInReceipt == "Y"))
+                                {
+                                    PosDataObject.POS obcc99 = new PosDataObject.POS();
+                                    obcc99.Connection = SystemVariables.Conn;
+                                    double dval = obcc99.FetchHouseAccountBalanceForThisReceipt(intINV, intCID);
+                                    rep_InvMain.subrepHA.ReportSource = rep_InvHA;
+                                    rep_InvHA.DecimalPlace = Settings.DecimalPlace;
+                                    rep_InvHA.rAmt.Text = dval.ToString();
+                                }
+
+                                if (boolSCrdtTender)
+                                {
+                                    PosDataObject.POS objscrtbal = new PosDataObject.POS();
+                                    objscrtbal.Connection = SystemVariables.Conn;
+                                    double dval = objscrtbal.GetCustomerStoreCreditBalance(intCID);
+                                    rep_InvMain.subrepSCrdt.ReportSource = rep_InvSC;
+                                    rep_InvSC.DecimalPlace = Settings.DecimalPlace;
+                                    rep_InvSC.rAmt.Text = dval.ToString();
+                                }
+
+                                if (TenderCount == 0) rep_InvTendering.lbTenderText.Text = "";
+
+                                if (Settings.ShowFeesInReceipt == "Y")
+                                {
+
+                                    bool bfdata = false;
+                                    bool bftx = false;
+                                    DataTable dFees = FetchInvFees(intINV);
+                                    if (dblFees + dblFeesCoupon != 0)
+                                    {
+                                        if (dFees.Rows.Count == 1) rep_InvTendering.lbFees.Text = dFees.Rows[0]["FeesName"].ToString();
+                                        rep_InvTendering.rFees.Text = (dblFees + dblFeesCoupon).ToString();
+                                        rep_InvTendering.rFees.Visible = true;
+                                        rep_InvTendering.lbFees.Visible = true;
+                                    }
+                                    else
+                                    {
+                                        bfdata = true;
+                                    }
+
+                                    if (dblFeesTax + dblFeesCouponTax != 0)
+                                    {
+                                        if (dFees.Rows.Count == 1) rep_InvTendering.lbFeeTx.Text = dFees.Rows[0]["FeesName"].ToString() + " " + "Tax";
+                                        rep_InvTendering.rFeeTx.Text = (dblFeesTax + dblFeesCouponTax).ToString();
+                                        rep_InvTendering.rFeeTx.Visible = true;
+                                        rep_InvTendering.lbFeeTx.Visible = true;
+                                    }
+                                    else
+                                    {
+                                        bftx = true;
+                                    }
+                                    if ((bfdata) && (bftx))
+                                    {
+                                        rep_InvTendering.ReportHeader.Visible = false;
+                                    }
+                                }
+
+                                if ((intHeaderStatus == 15) && (calcrent == "Y")) rep_InvTendering.rTotal.Text = dblRentDeposit.ToString();
+                                else if ((intHeaderStatus == 15) && (calcrent == "N")) rep_InvTendering.rTotal.Text = (dblOrderTotal + dblRentDeposit).ToString();
+                                else rep_InvTendering.rTotal.Text = dblOrderTotal.ToString();
+
+                                //rep_InvTendering.rTotal.Text = dblOrderTotal.ToString();
+
+                                rep_InvTendering.rTenderName.DataBindings.Add("Text", dtbl3, "DisplayAs");
+                                rep_InvTendering.rTenderAmt.DataBindings.Add("Text", dtbl3, "Amount");
+
+                                if (strservice == "Repair")
+                                {
+                                    string MFooter = "";
+                                    if ((Settings.ReceiptFooter == "") && (Settings.ReceiptLayawayPolicy == ""))
+                                    {
+                                        rep_InvMain.ReportFooter.Height = 35;
+                                        rep_InvMain.rReportFooter.Text = "";
+                                    }
+                                    else
+                                    {
+                                        if (Settings.ReceiptFooter != "") MFooter = Properties.Resources.CUSTOMER_AGREEMENT_ + Settings.ReceiptFooter;
+                                        if (Settings.ReceiptLayawayPolicy != "")
+                                        {
+                                            if (Settings.ReceiptFooter == "") MFooter = Properties.Resources.REPAIR_DISCLAIMER_ + Settings.ReceiptLayawayPolicy;
+                                            else MFooter = MFooter + " \n " + Properties.Resources.REPAIR_DISCLAIMER_ + Settings.ReceiptLayawayPolicy;
+                                        }
+                                        rep_InvMain.ReportFooter.Height = 120;
+                                        rep_InvMain.rReportFooter.Text = MFooter;
+
+                                    }
+
+                                    rep_InvMain.subrepRepairSign.ReportSource = rep_InvSign;
+
+                                    if (intHeaderStatus == 17)
+                                    {
+                                        rep_InvTendering.rlbAdvance.Text = Properties.Resources.Deposit_Amount;
+                                        rep_InvTendering.rAdvance.Text = dblRepairAdvanceAmount.ToString();
+                                        rep_InvTendering.rlbDue.Text = Properties.Resources.Balance_Due;
+                                        rep_InvTendering.rDue.Text = (dblRepairAmount - dblRepairAdvanceAmount).ToString();
+
+                                        rep_InvSign.rTxt.Text = Properties.Resources.I_AGREE_TO_PAY + " " + (dblRepairAmount - dblRepairAdvanceAmount).ToString();
+                                    }
+                                    if (intHeaderStatus == 18)
+                                    {
+                                        if (dblRepairAdvanceAmount > 0)
+                                        {
+                                            rep_InvTendering.rlbAdvance.Text = Properties.Resources.Deposit_Amount;
+                                            rep_InvTendering.rAdvance.Text = dblRepairAdvanceAmount.ToString();
+                                            rep_InvTendering.rlbDue.Text = Properties.Resources.Balance_Due;
+                                            rep_InvTendering.rDue.Text = (dblRepairAmount - dblRepairAdvanceAmount).ToString();
+                                        }
+                                        else
+                                        {
+                                            rep_InvTendering.rlbAdvance.Text = "";
+                                            rep_InvTendering.rAdvance.Text = "";
+                                            rep_InvTendering.rlbDue.Text = "";
+                                            rep_InvTendering.rDue.Text = "";
+                                            rep_InvTendering.rtr1.HeightF = 1.0f;
+                                            rep_InvTendering.rtr2.HeightF = 1.0f;
+                                            rep_InvTendering.rtbl.HeightF = 55.0f;
+                                            rep_InvTendering.PageHeader.HeightF = 55.0f;
+                                        }
+                                        rep_InvSign.rTxt.Text = "";
+                                    }
+                                }
+                                else
+                                {
+                                    rep_InvTendering.rlbAdvance.Text = "";
+                                    rep_InvTendering.rAdvance.Text = "";
+                                    rep_InvTendering.rlbDue.Text = "";
+                                    rep_InvTendering.rDue.Text = "";
+
+                                    rep_InvTendering.rtr1.HeightF = 1.0f;
+                                    rep_InvTendering.rtr2.HeightF = 1.0f;
+                                    rep_InvTendering.rtbl.HeightF = 55.0f;
+                                    rep_InvTendering.PageHeader.HeightF = 55.0f;
+                                }
+
+                                double EffectiveTotal = 0;
+                                if ((intHeaderStatus == 15) && (calcrent == "Y")) EffectiveTotal = dblRentDeposit;
+                                else if ((intHeaderStatus == 15) && (calcrent == "N")) EffectiveTotal = dblOrderTotal + dblRentDeposit;
+                                else if (intHeaderStatus == 17) EffectiveTotal = dblRepairAdvanceAmount;
+                                else if (intHeaderStatus == 18) EffectiveTotal = dblRepairAmount - dblRepairAdvanceAmount;
+                                else EffectiveTotal = dblOrderTotal;
+
+                                if (dblTenderAmt != EffectiveTotal)
+                                {
+                                    rep_InvTendering.ChangeDue = true;
+                                    rep_InvTendering.ReportFooter.Visible = true;
+                                    rep_InvTendering.rChangeDueText.Text = Properties.Resources.Change;
+                                    rep_InvTendering.rChangeDue.Text = Convert.ToString(dblTenderAmt - EffectiveTotal);
+                                }
+                                else
+                                {
+                                    rep_InvTendering.ChangeDue = false;
+                                    rep_InvTendering.ReportFooter.Visible = false;
+                                }
+
+                                if ((intHeaderStatus == 17) || (intHeaderStatus == 18))
+                                {
+                                    //rep_InvTendering.ChangeDue = false;
+                                    //rep_InvTendering.ReportFooter.Visibility=Visibility.Collapsed;
+                                }
+
+                                if (Settings.POSShowGiftCertBalance == "Y")
+                                {
+                                    PosDataObject.POS objPOS5 = new PosDataObject.POS();
+                                    objPOS5.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                    dtbl4 = objPOS5.ActiveGiftCert(intINV, Settings.CentralExportImport, Settings.StoreCode);
+                                    if (dtbl4.Rows.Count > 0)
+                                    {
+                                        rep_InvMain.subrepGC.ReportSource = rep_InvGC;
+                                        rep_InvGC.Report.DataSource = dtbl4;
+                                        rep_InvGC.DecimalPlace = Settings.DecimalPlace;
+                                        rep_InvGC.rGCHeader.Text = Properties.Resources.Gift_Cert__with_balance_as_on__ + DateTime.Today.Date.ToShortDateString();
+                                        rep_InvGC.rGCName.DataBindings.Add("Text", dtbl4, "GC");
+                                        rep_InvGC.rGCAmt.DataBindings.Add("Text", dtbl4, "GCAMT");
+                                    }
+                                }
+
+                                // EBT Balance on Receipt
+
+                                PosDataObject.POS objPOS87 = new PosDataObject.POS();
+                                objPOS87.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                DataTable dtblEBT = objPOS87.FetchEBTBalanceFromReceipt(intINV);
+                                if (dtblEBT.Rows.Count > 0)
+                                {
+                                    OfflineRetailV2.Report.Sales.repInvEBT rep_InvEBT = new OfflineRetailV2.Report.Sales.repInvEBT();
+                                    rep_InvMain.subrepEBT.ReportSource = rep_InvEBT;
+                                    rep_InvEBT.Report.DataSource = dtblEBT;
+                                    rep_InvEBT.DecimalPlace = Settings.DecimalPlace;
+
+                                    rep_InvEBT.rEBTCard.DataBindings.Add("Text", dtblEBT, "CardNo");
+                                    rep_InvEBT.rEBTBal.DataBindings.Add("Text", dtblEBT, "CardBalance");
+                                }
+
+                                int prmmgc = 0;
+                                PosDataObject.POS obcc01mgc = new PosDataObject.POS();
+                                obcc01mgc.Connection = SystemVariables.Conn;
+                                prmmgc = obcc01mgc.GetTranIDFromInvoiceID(intINV);
+                                DataTable ccdtbl11mgc = new DataTable();
+                                PosDataObject.POS obcc11mgc = new PosDataObject.POS();
+                                obcc11mgc.Connection = SystemVariables.Conn;
+                                ccdtbl11mgc = obcc11mgc.FetchMercuryGiftCardData(prmmgc);
+
+                                if (ccdtbl11mgc.Rows.Count > 0)
+                                {
+                                    rep_InvMain.subrepMGC.ReportSource = rep_InvMGC;
+                                    rep_InvMGC.Report.DataSource = ccdtbl11mgc;
+                                    rep_InvMGC.DecimalPlace = Settings.DecimalPlace;
+                                    rep_InvMGC.rGCName.DataBindings.Add("Text", ccdtbl11mgc, "RefCardAct");
+                                    rep_InvMGC.rGCAmt.DataBindings.Add("Text", ccdtbl11mgc, "RefCardBalance");
+                                }
+
+                                if (Settings.POSPrintInvoice == 0)
+                                {
+                                    //frmPreviewControl1 frm_PreviewControl = new frmPreviewControl1();
+                                    try
+                                    {
+                                        if (Settings.ReportPrinterName != "") rep_InvMain.PrinterName = Settings.ReportPrinterName;
+                                        rep_InvMain.CreateDocument();
+                                        rep_InvMain.PrintingSystem.ShowMarginsWarning = false;
+                                        rep_InvMain.PrintingSystem.ShowPrintStatusDialog = false;
+
+                                        //rep_InvMain.ShowPreviewDialog();
+
+                                        DocumentPreviewWindow window = new DocumentPreviewWindow() { WindowState = WindowState.Maximized };
+                                        window.PreviewControl.DocumentSource = rep_InvMain;
+                                        window.ShowDialog();
+
+                                    }
+                                    finally
+                                    {
+                                        rep_InvMain.Dispose();
+                                        rep_InvHeader1.Dispose();
+                                        rep_InvHeader2.Dispose();
+                                        rep_InvLine.Dispose();
+                                        rep_InvSubtotal.Dispose();
+                                        rep_InvTax.Dispose();
+                                        rep_InvTendering.Dispose();
+                                        rep_InvGC.Dispose();
+                                        rep_InvHA.Dispose();
+                                        rep_InvSign.Dispose();
+                                        rep_InvCoupon.Dispose();
+
+                                        dtbl.Dispose();
+                                        dtbl1.Dispose();
+                                        dtbl2.Dispose();
+                                        dtbl3.Dispose();
+                                        dtbl4.Dispose();
+                                        dtbl5.Dispose();
+                                        ccdtbl11mgc.Dispose();
+                                    }
+                                }
+
+                                if (Settings.POSPrintInvoice == 1)
+                                {
+                                    try
+                                    {
+                                        rep_InvMain.CreateDocument();
+                                        rep_InvMain.PrintingSystem.ShowMarginsWarning = false;
+                                        rep_InvMain.PrinterName = Settings.ReceiptPrinterName;
+                                        GeneralFunctions.PrintReport(rep_InvMain);
+                                    }
+                                    catch
+                                    {
+                                    }
+                                    finally
+                                    {
+                                        rep_InvMain.Dispose();
+                                        rep_InvHeader1.Dispose();
+                                        rep_InvHeader2.Dispose();
+                                        rep_InvLine.Dispose();
+                                        rep_InvSubtotal.Dispose();
+                                        rep_InvTax.Dispose();
+                                        rep_InvTendering.Dispose();
+                                        rep_InvGC.Dispose();
+                                        rep_InvHA.Dispose();
+                                        rep_InvCoupon.Dispose();
+                                        rep_InvSign.Dispose();
+                                        dtbl.Dispose();
+                                        dtbl1.Dispose();
+                                        dtbl2.Dispose();
+                                        dtbl3.Dispose();
+                                        dtbl4.Dispose();
+                                        dtbl5.Dispose();
+                                    }
+                                }
+
+
+                                if (((blCardPayment) && (Settings.IsDuplicateInvoice == "Y") && (!MercuryCardPaymentCheck) && (!blFSTender)) || (IsGCSales(intINV)) || (blRepairPrint) || (blForced2ReceiptsOnPrecidiaSignatureFailure) || (blDatacapManualEntry))
+                                {
+                                    DataTable ddtbl = new DataTable();
+                                    PosDataObject.POS dobjPOS1 = new PosDataObject.POS();
+                                    dobjPOS1.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                    ddtbl = dobjPOS1.FetchInvoiceHeader(intINV, Settings.StoreCode);
+
+                                    dlogo = new DataTable();
+                                    objPOS1.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                    dlogo = objPOS1.FetchStoreLogo();
+                                    boolnulllogo = false;
+                                    foreach (DataRow drl1 in ddtbl.Rows)
+                                    {
+                                        foreach (DataRow drl2 in dlogo.Rows)
+                                        {
+                                            if (drl2["logo"] == null) boolnulllogo = true;
+                                            drl1["Logo"] = drl2["logo"];
+                                        }
+                                    }
+
+                                    intTranNo = 0;
+                                    dblOrderTotal = 0;
+                                    dblOrderSubtotal = 0;
+                                    dblDiscount = 0;
+                                    dblCoupon = 0;
+                                    dblTax = 0;
+                                    dblSurcharge = 0;
+                                    intCID = 0;
+                                    strDiscountReason = "";
+                                    dblTax1 = 0;
+                                    dblTax2 = 0;
+                                    dblTax3 = 0;
+                                    strTaxNM1 = "";
+                                    strTaxNM2 = "";
+                                    strTaxNM3 = "";
+
+                                    strservice = "";
+                                    intHeaderStatus = 0;
+                                    dblRentDeposit = 0;
+                                    dblRentReturnDeposit = 0;
+                                    dblRepairAmount = 0;
+                                    dblRepairAdvanceAmount = 0;
+                                    strRepairDeliveryDate = "";
+                                    calcrent = "N";
+
+                                    dblFees = 0;
+                                    dblFeesTax = 0;
+
+                                    dblFeesCoupon = 0;
+                                    dblFeesCouponTax = 0;
+
+                                    strDTaxNM = "";
+                                    dblDTax = 0;
+
+                                    strCustomerDOB = "";
+
+
+                                    foreach (DataRow dr in ddtbl.Rows)
+                                    {
+                                        intTranNo = GeneralFunctions.fnInt32(dr["TranNo"].ToString());
+                                        intCID = GeneralFunctions.fnInt32(dr["CID"].ToString());
+                                        dblOrderTotal = GeneralFunctions.fnDouble(dr["TotalSale"].ToString());
+                                        dblDiscount = GeneralFunctions.fnDouble(dr["Discount"].ToString());
+                                        dblCoupon = GeneralFunctions.fnDouble(dr["Coupon"].ToString());
+                                        dblTax = GeneralFunctions.fnDouble(dr["Tax"].ToString());
+                                        dblTax1 = GeneralFunctions.fnDouble(dr["Tax1"].ToString());
+                                        dblTax2 = GeneralFunctions.fnDouble(dr["Tax2"].ToString());
+                                        dblTax3 = GeneralFunctions.fnDouble(dr["Tax3"].ToString());
+                                        strTaxNM1 = dr["TaxNM1"].ToString();
+                                        strTaxNM2 = dr["TaxNM2"].ToString();
+                                        strTaxNM3 = dr["TaxNM3"].ToString();
+                                        strDiscountReason = dr["DiscountReason"].ToString();
+                                        dblFees = GeneralFunctions.fnDouble(dr["Fees"].ToString());
+                                        dblFeesTax = GeneralFunctions.fnDouble(dr["FeesTax"].ToString());
+                                        dblFeesCoupon = GeneralFunctions.fnDouble(dr["FeesCoupon"].ToString());
+                                        dblFeesCouponTax = GeneralFunctions.fnDouble(dr["FeesCouponTax"].ToString());
+                                        strservice = dr["ServiceType"].ToString();
+                                        intHeaderStatus = GeneralFunctions.fnInt32(dr["Status"].ToString());
+                                        dblRentDeposit = GeneralFunctions.fnDouble(dr["RentDeposit"].ToString());
+                                        dblRepairAmount = GeneralFunctions.fnDouble(dr["RepairAmount"].ToString());
+                                        dblRepairAdvanceAmount = GeneralFunctions.fnDouble(dr["RepairAdvanceAmount"].ToString());
+                                        if (dr["RepairDeliveryDate"].ToString() != "") strRepairDeliveryDate = GeneralFunctions.fnDate(dr["RepairDeliveryDate"].ToString()).ToShortDateString();
+                                        calcrent = dr["IsRentCalculated"].ToString();
+
+                                        strDTaxNM = dr["DTaxName"].ToString();
+                                        dblDTax = GeneralFunctions.fnDouble(dr["DTax"].ToString());
+
+                                        if (Settings.POSIDRequired == "Y") strCustomerDOB = dr["CustomerDOB"].ToString();
+                                    }
+
+                                    if (intHeaderStatus == 17) dblOrderTotal = dblRepairAmount;
+
+                                    DataTable ddtbl1 = new DataTable();
+                                    DataTable ddtbl2 = new DataTable();
+                                    DataTable ddtbl3 = new DataTable();
+                                    DataTable ddtbl4 = new DataTable();
+                                    DataTable ddtbl5 = new DataTable();
+
+                                    OfflineRetailV2.Report.Sales.repInvMain drep_InvMain = new OfflineRetailV2.Report.Sales.repInvMain();
+                                    OfflineRetailV2.Report.Sales.repInvHeader1 drep_InvHeader1 = new OfflineRetailV2.Report.Sales.repInvHeader1();
+                                    OfflineRetailV2.Report.Sales.repInvHeader2 drep_InvHeader2 = new OfflineRetailV2.Report.Sales.repInvHeader2();
+                                    OfflineRetailV2.Report.Sales.repInvLine drep_InvLine = new OfflineRetailV2.Report.Sales.repInvLine();
+                                    OfflineRetailV2.Report.Sales.repInvSubtotal drep_InvSubtotal = new OfflineRetailV2.Report.Sales.repInvSubtotal();
+                                    OfflineRetailV2.Report.Sales.repInvTax drep_InvTax = new OfflineRetailV2.Report.Sales.repInvTax();
+                                    OfflineRetailV2.Report.Sales.repPPInvTendering drep_InvTendering = new OfflineRetailV2.Report.Sales.repPPInvTendering();
+                                    OfflineRetailV2.Report.Sales.repInvGC drep_InvGC = new OfflineRetailV2.Report.Sales.repInvGC();
+                                    OfflineRetailV2.Report.Sales.repInvMGC drep_InvMGC = new OfflineRetailV2.Report.Sales.repInvMGC();
+                                    OfflineRetailV2.Report.Sales.repInvHA drep_InvHA = new OfflineRetailV2.Report.Sales.repInvHA();
+                                    OfflineRetailV2.Report.Sales.repInvSC drep_InvSC = new OfflineRetailV2.Report.Sales.repInvSC();
+                                    OfflineRetailV2.Report.Sales.repInvCC drep_InvCC = new OfflineRetailV2.Report.Sales.repInvCC();
+                                    OfflineRetailV2.Report.Sales.repInvCoupon drep_InvCoupon = new OfflineRetailV2.Report.Sales.repInvCoupon();
+                                    OfflineRetailV2.Report.Sales.repInvSign drep_InvSign = new OfflineRetailV2.Report.Sales.repInvSign();
+                                    OfflineRetailV2.Report.Sales.repInvRentLine drep_InvRentLine = new OfflineRetailV2.Report.Sales.repInvRentLine();
+                                    OfflineRetailV2.Report.Sales.repInvRentSubTotal drep_InvRentSubTotal = new OfflineRetailV2.Report.Sales.repInvRentSubTotal();
+                                    OfflineRetailV2.Report.Sales.repInvRentReturnLine drep_InvRentReturnLine = new OfflineRetailV2.Report.Sales.repInvRentReturnLine();
+                                    OfflineRetailV2.Report.Sales.repInvRentReturnSubTotal drep_InvRentReturnSubTotal = new OfflineRetailV2.Report.Sales.repInvRentReturnSubTotal();
+
+                                    int prm = 0;
+                                    PosDataObject.POS obcc01 = new PosDataObject.POS();
+                                    obcc01.Connection = SystemVariables.Conn;
+                                    prm = obcc01.GetTranIDFromInvoiceID(intINV);
+                                    DataTable ccdtbl11 = new DataTable();
+                                    PosDataObject.POS obcc11 = new PosDataObject.POS();
+                                    obcc11.Connection = SystemVariables.Conn;
+                                    ccdtbl11 = obcc11.FetchCardData(prm);
+                                    foreach (DataRow ds1 in ccdtbl11.Rows)
+                                    {
+                                        if ((ds1["CardType"].ToString() == "Credit") || (ds1["CardType"].ToString() == "Credit Card")) CardType = "Credit";
+                                        if ((ds1["CardType"].ToString() == "Debit") || (ds1["CardType"].ToString() == "Debit Card")) CardType = "Debit";
+                                        if (ds1["CardType"].ToString() == "Mercury Gift Card") CardType = "Mercury";
+                                        if (ds1["CardType"].ToString() == "Precidia Gift Card") CardType = "Precidia";
+                                        if (ds1["CardType"].ToString() == "Datacap Gift Card") CardType = "Datacap";
+                                        if (ds1["CardType"].ToString() == "POSLink Gift Card") CardType = "POSLink";
+                                        if (ds1["CardType"].ToString() == "EBT") CardType = "EBT";
+
+                                        break;
+                                    }
+
+                                    if (((blCardPayment) && (Settings.IsDuplicateInvoice == "Y")) || (blDatacapManualEntry))
+                                    {
+
+                                        drep_InvMain.subrepCC.ReportSource = drep_InvCC;
+                                        drep_InvCC.Report.DataSource = ccdtbl11;
+                                        drep_InvCC.rRef.Text = intINV.ToString();
+
+                                        drep_InvCC.rAct.DataBindings.Add("Text", ccdtbl11, "RefCardAct");
+                                        drep_InvCC.rCard.DataBindings.Add("Text", ccdtbl11, "RefCardLogo");
+
+                                        drep_InvCC.rApprCode.DataBindings.Add("Text", ccdtbl11, "RefCardAuthID");
+                                        drep_InvCC.rTranID.DataBindings.Add("Text", ccdtbl11, "RefCardTranID");
+                                        drep_InvCC.rAmt.DataBindings.Add("Text", ccdtbl11, "RefCardAuthAmount");
+
+
+                                        drep_InvCC.rsign1.Visible = true;
+                                        drep_InvCC.rsign2.Visible = true;
+
+                                        drep_InvCC.rsign3.Visible = true;
+                                        drep_InvCC.rTxt.Visible = true;
+                                        drep_InvMain.rCopy.Visible = true;
+                                        drep_InvMain.rCopy.Text = Properties.Resources.MERCHANT_COPY;
+
+                                        if (CardType == "Credit")
+                                        {
+                                            drep_InvCC.rTxt.Text = Properties.Resources.I_AGREE_TO_PAY_ABOVE_TOTAL_AMOUNT_ACCORDING_TO_CARD_ISSUER_AGREEMENT;
+                                            drep_InvCC.rlbl.Text = Properties.Resources.CREDIT_PURCHASE;
+                                        }
+                                        if (CardType == "Debit")
+                                        {
+                                            drep_InvCC.rsign1.Visible = false;
+                                            drep_InvCC.rsign2.Visible = false;
+                                            drep_InvCC.rsign3.Visible = false;
+                                            drep_InvCC.rTxt.Text = Properties.Resources.PIN_USED + "\n" + Properties.Resources.SIGNATURE_NOT_REQUIRED;
+                                            drep_InvCC.rlbl.Text = Properties.Resources.DEBIT_PURCHASE;
+                                        }
+                                    }
+
+                                    drep_InvMain.rReprint.Text = "";
+                                    if (Settings.ReceiptFooter == "")
+                                    {
+                                        drep_InvMain.rReportFooter.HeightF = 1.0f;
+                                        drep_InvMain.rReportFooter.LocationF = new System.Drawing.PointF(8, 2);
+                                        drep_InvMain.xrBarCode.LocationF = new System.Drawing.PointF(8, 5);
+                                        drep_InvMain.rCopy.LocationF = new System.Drawing.PointF(567, 5);
+
+                                        drep_InvMain.xrShape1.LocationF = new System.Drawing.PointF(581, 25);
+                                        drep_InvMain.xrPageInfo2.LocationF = new System.Drawing.PointF(594, 25);
+                                        drep_InvMain.xrPageInfo1.LocationF = new System.Drawing.PointF(681, 25);
+                                        drep_InvMain.xrShape2.LocationF = new System.Drawing.PointF(725, 25);
+
+                                        drep_InvMain.ReportFooter.Height = 60;
+                                        drep_InvMain.rReportFooter.Text = Settings.ReceiptFooter;
+                                    }
+                                    else
+                                    {
+                                        drep_InvMain.ReportFooter.Height = 91;
+                                        drep_InvMain.rReportFooter.Text = Settings.ReceiptFooter;
+                                    }
+
+                                    drep_InvMain.subrepH1.ReportSource = drep_InvHeader1;
+                                    drep_InvHeader1.Report.DataSource = ddtbl;
+                                    drep_InvHeader1.rReprint.Text = "";
+
+                                    GeneralFunctions.MakeReportWatermark(drep_InvMain);
+                                    drep_InvHeader1.rReportHeaderCompany.Text = Settings.ReceiptHeader_Company;
+                                    drep_InvHeader1.rReportHeader.Text = Settings.ReceiptHeader_Address;
+
+                                    WO = FetchWorkorderNo(intINV);
+                                    if (WO != 0)
+                                    {
+                                        drep_InvHeader1.rType.Text = Properties.Resources.Work_Order__ + WO.ToString() + "    " + Properties.Resources.Date + " : " + GeneralFunctions.fnDate(FetchWorkorderDate(intINV)).ToString(SystemVariables.DateFormat + " hh:mm:ss tt");
+                                    }
+                                    else
+                                    {
+                                        drep_InvHeader1.rType.Text = "";
+                                    }
+
+                                    if (strservice == "Rent")
+                                    {
+                                        if (intHeaderStatus == 15) drep_InvHeader1.rType.Text = Properties.Resources.Rent_Issued;
+                                        if (intHeaderStatus == 16) drep_InvHeader1.rType.Text = Properties.Resources.Rent_Item_Returned;
+                                    }
+
+                                    RprParent = 0;
+
+                                    if (strservice == "Repair")
+                                    {
+                                        if (intHeaderStatus == 17)
+                                        {
+                                            if (strRepairDeliveryDate != "") drep_InvHeader1.rType.Text = Properties.Resources.Repair_In + "      " + Properties.Resources.Expected_Delivety_Date__ + " : " + strRepairDeliveryDate;
+                                            else drep_InvHeader1.rType.Text = Properties.Resources.Repair_In;
+                                        }
+                                        if (intHeaderStatus == 18)
+                                        {
+                                            drep_InvHeader1.rType.Text = Properties.Resources.Repair_Delivered;
+                                            RprParent = FetchRepairParentID(intINV);
+                                        }
+                                    }
+                                    drep_InvHeader1.rOrderNo.Text = intINV.ToString();
+                                    if (Settings.PrintLogoInReceipt == "Y")
+                                    {
+                                        if (!boolnulllogo) drep_InvHeader1.rPic.DataBindings.Add("Image", ddtbl, "Logo");
+                                    }
+                                    drep_InvHeader1.rOrderDate.DataBindings.Add("Text", ddtbl, "TransDate");
+                                    if (strservice == "Sales") drep_InvHeader1.rTraining.Visible = Settings.PrintTrainingMode == "Y";
+                                    drep_InvHeader1.rRefundCaption.Visible = dblOrderTotal < 0;
+                                    drep_InvMain.xrBarCode.Text = intINV.ToString();
+
+                                    if ((intHeaderStatus == 17) || (intHeaderStatus == 18))
+                                    {
+                                        drep_InvHeader1.rOrderDate.DataBindings.Add("Text", ddtbl, "RepairDateIn");
+                                    }
+                                    if (intCID > 0)
+                                    {
+                                        drep_InvMain.subrepH2.ReportSource = drep_InvHeader2;
+                                        drep_InvHeader2.Report.DataSource = ddtbl;
+                                        drep_InvHeader2.rCustID.DataBindings.Add("Text", ddtbl, "CustID");
+                                        drep_InvHeader2.rCustName.DataBindings.Add("Text", ddtbl, "CustName");
+                                        drep_InvHeader2.rCompany.DataBindings.Add("Text", ddtbl, "CustCompany");
+
+                                        if (intHeaderStatus == 3)
+                                        {
+                                            if (strCustomerDOB != "")
+                                            {
+                                                drep_InvHeader2.rlCustDOB.Text = Properties.Resources.Date_of_Birth;
+                                                drep_InvHeader2.rCustDOB.Text = GeneralFunctions.fnDate(strCustomerDOB).ToString(SystemVariables.DateFormat);
+                                            }
+                                        }
+
+                                        if ((intHeaderStatus == 17) || (intHeaderStatus == 18))
+                                        {
+                                            drep_InvHeader2.rlCustID.Text = Properties.Resources.Ph_;
+                                            drep_InvHeader2.rCustID.DataBindings.Add("Text", dtbl, "CustMobile");
+
+                                            drep_InvHeader2.rlCompany.DataBindings.Add("Text", dtbl, "RepairItemName");
+                                            drep_InvHeader2.rCompany.DataBindings.Add("Text", dtbl, "RepairItemSlNo");
+                                        }
+                                    }
+                                    else
+                                    {
+                                        if (intHeaderStatus == 3)
+                                        {
+                                            if (strCustomerDOB != "")
+                                            {
+                                                drep_InvMain.subrepH2.ReportSource = drep_InvHeader2;
+                                                drep_InvHeader2.Report.DataSource = ddtbl;
+                                                drep_InvHeader2.rCustName.Text = "";
+                                                drep_InvHeader2.rCustID.Text = "";
+                                                drep_InvHeader2.rCompany.Text = "";
+                                                drep_InvHeader2.rlCustName.Text = "";
+                                                drep_InvHeader2.rlCustID.Text = "";
+                                                drep_InvHeader2.rlCompany.Text = "";
+
+                                                if (intHeaderStatus == 3)
+                                                {
+                                                    if (strCustomerDOB != "")
+                                                    {
+                                                        drep_InvHeader2.rlCustDOB.Text = Properties.Resources.Date_of_Birth;
+                                                        drep_InvHeader2.rCustDOB.Text = GeneralFunctions.fnDate(strCustomerDOB).ToString(SystemVariables.DateFormat);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    PosDataObject.POS dobjPOS2 = new PosDataObject.POS();
+                                    dobjPOS2.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                    if (intHeaderStatus != 18) ddtbl1 = dobjPOS2.FetchInvoiceDetails1(intINV, dblOrderTotal < 0 ? true : false, Settings.TaxInclusive);
+                                    else ddtbl1 = dobjPOS2.FetchInvoiceDetails1(RprParent, dblOrderTotal < 0 ? true : false, Settings.TaxInclusive);
+                                    RearrangeForTaggedItemInInvoice(ddtbl1);
+                                    RearrangeForLineDisplay(ddtbl1);
+
+                                    if ((intHeaderStatus == 16) && (calcrent == "Y"))
+                                    {
+                                        foreach (DataRow dd in ddtbl1.Rows)
+                                        {
+                                            dd["Qty"] = -GeneralFunctions.fnDouble(dd["Qty"].ToString());
+                                            dd["TotalPrice"] = -GeneralFunctions.fnDouble(dd["TotalPrice"].ToString());
+                                        }
+                                    }
+
+                                    if (strservice == "Rent")
+                                    {
+                                        /*
+                                        if (intHeaderStatus == 15) // issue
                                         {
                                             drep_InvMain.subrepLine.ReportSource = drep_InvRentLine;
                                             drep_InvRentLine.DecimalPlace = Settings.DecimalPlace;
@@ -16246,779 +16522,779 @@ namespace OfflineRetailV2.UserControls.POSSection
                                                 drep_InvRentLine.rFeesTxt.Visibility=Visibility.Collapsed;
                                             }
                                         }
-                                    }*/
-                                }
-                                else if (strservice == "Repair")
-                                {
-                                    string MFooter = "";
-                                    if ((Settings.ReceiptFooter == "") && (Settings.ReceiptLayawayPolicy == ""))
-                                    {
-                                        drep_InvMain.ReportFooter.Height = 35;
-                                        drep_InvMain.rReportFooter.Text = "";
-                                    }
-                                    else
-                                    {
-                                        if (Settings.ReceiptFooter != "") MFooter = Properties.Resources.CUSTOMER_AGREEMENT_ + Settings.ReceiptFooter;
-                                        /*
-                                        if (Settings.ReceiptLayawayPolicy != "")
+                                        if (intHeaderStatus == 16) // return
                                         {
-                                            if (Settings.ReceiptFooter == "") MFooter = "REPAIR DISCLAIMER: " + Settings.ReceiptLayawayPolicy;
-                                            else MFooter = MFooter + " \n " + "REPAIR DISCLAIMER: " + Settings.ReceiptLayawayPolicy;
+                                            if (calcrent == "N")
+                                            {
+                                                drep_InvMain.subrepLine.ReportSource = drep_InvRentReturnLine;
+                                                drep_InvRentReturnLine.DecimalPlace = Settings.DecimalPlace;
+                                                drep_InvRentReturnLine.Report.DataSource = dtbl1;
+                                                drep_InvRentReturnLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
+                                                drep_InvRentReturnLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
+                                                drep_InvRentReturnLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
+                                                drep_InvRentReturnLine.rlAmt.Visibility=Visibility.Collapsed;
+                                                drep_InvRentReturnLine.xrTableCell2.Visibility=Visibility.Collapsed;
+                                            }
+                                            if (calcrent == "Y")
+                                            {
+                                                drep_InvMain.subrepLine.ReportSource = drep_InvRentLine;
+                                                drep_InvRentLine.DecimalPlace = Settings.DecimalPlace;
+                                                drep_InvRentLine.Report.DataSource = dtbl1;
+                                                drep_InvRentLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
+                                                drep_InvRentLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
+                                                drep_InvRentLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
+                                                drep_InvRentLine.rDiscTxt.DataBindings.Add("Text", dtbl1, "DiscountText");
+                                                drep_InvRentLine.rlPrice.DataBindings.Add("Text", dtbl1, "NormalPrice");
+                                                drep_InvRentLine.rlDiscount.DataBindings.Add("Text", dtbl1, "Discount");
+                                                drep_InvRentLine.rlSurcharge.DataBindings.Add("Text", dtbl1, "Price");
+                                                drep_InvRentLine.rlTotal.DataBindings.Add("Text", dtbl1, "TotalPrice");
+
+                                                if (Settings.ShowFeesInReceipt == "Y")
+                                                {
+                                                    drep_InvRentLine.rFeesTxt.Visible = true;
+                                                    drep_InvRentLine.rFeesTxt.DataBindings.Add("Text", dtbl1, "FeesText");
+                                                }
+                                                else
+                                                {
+                                                    drep_InvRentLine.rFeesTxt.Visibility=Visibility.Collapsed;
+                                                }
+                                            }
                                         }*/
-                                        drep_InvMain.ReportFooter.Height = 120;
-                                        drep_InvMain.rReportFooter.Text = MFooter;
-
                                     }
-
-
-                                    if (intHeaderStatus == 17) // issue
+                                    else if (strservice == "Repair")
                                     {
-                                        /*
-                                        drep_InvMain.subrepLine.ReportSource = drep_InvRentLine;
-                                        drep_InvRentLine.DecimalPlace = Settings.DecimalPlace;
-                                        drep_InvRentLine.Report.DataSource = dtbl1;
-                                        drep_InvRentLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
-                                        drep_InvRentLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
-                                        drep_InvRentLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
-                                        drep_InvRentLine.rDiscTxt.DataBindings.Add("Text", dtbl1, "DiscountText");
-                                        drep_InvRentLine.rlPrice.DataBindings.Add("Text", dtbl1, "NormalPrice");
-                                        drep_InvRentLine.rlDiscount.DataBindings.Add("Text", dtbl1, "Discount");
-                                        drep_InvRentLine.rlSurcharge.DataBindings.Add("Text", dtbl1, "Price");
-                                        drep_InvRentLine.rlTotal.DataBindings.Add("Text", dtbl1, "TotalPrice");
-
-                                        if (Settings.ShowFeesInReceipt == "Y")
+                                        string MFooter = "";
+                                        if ((Settings.ReceiptFooter == "") && (Settings.ReceiptLayawayPolicy == ""))
                                         {
-                                            drep_InvRentLine.rFeesTxt.Visible = true;
-                                            drep_InvRentLine.rFeesTxt.DataBindings.Add("Text", dtbl1, "FeesText");
+                                            drep_InvMain.ReportFooter.Height = 35;
+                                            drep_InvMain.rReportFooter.Text = "";
                                         }
                                         else
                                         {
-                                            drep_InvRentLine.rFeesTxt.Visibility=Visibility.Collapsed;
-                                        }*/
-                                    }
-                                    if (intHeaderStatus == 18) // return
-                                    {
-                                        /*
-                                        drep_InvMain.subrepLine.ReportSource = drep_InvRentReturnLine;
-                                        drep_InvRentReturnLine.DecimalPlace = Settings.DecimalPlace;
-                                        drep_InvRentReturnLine.Report.DataSource = dtbl1;
-                                        drep_InvRentReturnLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
-                                        drep_InvRentReturnLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
-                                        drep_InvRentReturnLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
-                                        drep_InvRentReturnLine.rlAmt.DataBindings.Add("Text", dtbl1, "TotalPrice");
-                                         */
-                                    }
-                                }
-                                else
-                                {
-                                    /*
-                                    drep_InvMain.subrepLine.ReportSource = drep_InvLine;
-                                    drep_InvLine.DecimalPlace = Settings.DecimalPlace;
-                                    drep_InvLine.Report.DataSource = dtbl1;
-                                    drep_InvLine.rlqty.DataBindings.Add("Text", ddtbl1, "Qty");
-                                    drep_InvLine.rISKU.DataBindings.Add("Text", ddtbl1, "SKU");
-                                    drep_InvLine.rlIem.DataBindings.Add("Text", ddtbl1, "Description");
-                                    drep_InvLine.rDiscTxt.DataBindings.Add("Text", ddtbl1, "DiscountText");
-                                    drep_InvLine.rlPrice.DataBindings.Add("Text", ddtbl1, "NormalPrice");
-                                    drep_InvLine.rlDiscount.DataBindings.Add("Text", ddtbl1, "Discount");
-                                    drep_InvLine.rlSurcharge.DataBindings.Add("Text", ddtbl1, "Price");
-                                    drep_InvLine.rlTotal.DataBindings.Add("Text", ddtbl1, "TotalPrice");
+                                            if (Settings.ReceiptFooter != "") MFooter = Properties.Resources.CUSTOMER_AGREEMENT_ + Settings.ReceiptFooter;
+                                            /*
+                                            if (Settings.ReceiptLayawayPolicy != "")
+                                            {
+                                                if (Settings.ReceiptFooter == "") MFooter = "REPAIR DISCLAIMER: " + Settings.ReceiptLayawayPolicy;
+                                                else MFooter = MFooter + " \n " + "REPAIR DISCLAIMER: " + Settings.ReceiptLayawayPolicy;
+                                            }*/
+                                            drep_InvMain.ReportFooter.Height = 120;
+                                            drep_InvMain.rReportFooter.Text = MFooter;
 
-                                    if (Settings.ShowFeesInReceipt == "Y")
-                                    {
-                                        drep_InvLine.rFeesTxt.Visible = true;
-                                        drep_InvLine.rFeesTxt.DataBindings.Add("Text", ddtbl1, "FeesText");
+                                        }
+
+
+                                        if (intHeaderStatus == 17) // issue
+                                        {
+                                            /*
+                                            drep_InvMain.subrepLine.ReportSource = drep_InvRentLine;
+                                            drep_InvRentLine.DecimalPlace = Settings.DecimalPlace;
+                                            drep_InvRentLine.Report.DataSource = dtbl1;
+                                            drep_InvRentLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
+                                            drep_InvRentLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
+                                            drep_InvRentLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
+                                            drep_InvRentLine.rDiscTxt.DataBindings.Add("Text", dtbl1, "DiscountText");
+                                            drep_InvRentLine.rlPrice.DataBindings.Add("Text", dtbl1, "NormalPrice");
+                                            drep_InvRentLine.rlDiscount.DataBindings.Add("Text", dtbl1, "Discount");
+                                            drep_InvRentLine.rlSurcharge.DataBindings.Add("Text", dtbl1, "Price");
+                                            drep_InvRentLine.rlTotal.DataBindings.Add("Text", dtbl1, "TotalPrice");
+
+                                            if (Settings.ShowFeesInReceipt == "Y")
+                                            {
+                                                drep_InvRentLine.rFeesTxt.Visible = true;
+                                                drep_InvRentLine.rFeesTxt.DataBindings.Add("Text", dtbl1, "FeesText");
+                                            }
+                                            else
+                                            {
+                                                drep_InvRentLine.rFeesTxt.Visibility=Visibility.Collapsed;
+                                            }*/
+                                        }
+                                        if (intHeaderStatus == 18) // return
+                                        {
+                                            /*
+                                            drep_InvMain.subrepLine.ReportSource = drep_InvRentReturnLine;
+                                            drep_InvRentReturnLine.DecimalPlace = Settings.DecimalPlace;
+                                            drep_InvRentReturnLine.Report.DataSource = dtbl1;
+                                            drep_InvRentReturnLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
+                                            drep_InvRentReturnLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
+                                            drep_InvRentReturnLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
+                                            drep_InvRentReturnLine.rlAmt.DataBindings.Add("Text", dtbl1, "TotalPrice");
+                                             */
+                                        }
                                     }
                                     else
                                     {
-                                        drep_InvLine.rFeesTxt.Visibility=Visibility.Collapsed;
-                                    }*/
-                                }
+                                        /*
+                                        drep_InvMain.subrepLine.ReportSource = drep_InvLine;
+                                        drep_InvLine.DecimalPlace = Settings.DecimalPlace;
+                                        drep_InvLine.Report.DataSource = dtbl1;
+                                        drep_InvLine.rlqty.DataBindings.Add("Text", ddtbl1, "Qty");
+                                        drep_InvLine.rISKU.DataBindings.Add("Text", ddtbl1, "SKU");
+                                        drep_InvLine.rlIem.DataBindings.Add("Text", ddtbl1, "Description");
+                                        drep_InvLine.rDiscTxt.DataBindings.Add("Text", ddtbl1, "DiscountText");
+                                        drep_InvLine.rlPrice.DataBindings.Add("Text", ddtbl1, "NormalPrice");
+                                        drep_InvLine.rlDiscount.DataBindings.Add("Text", ddtbl1, "Discount");
+                                        drep_InvLine.rlSurcharge.DataBindings.Add("Text", ddtbl1, "Price");
+                                        drep_InvLine.rlTotal.DataBindings.Add("Text", ddtbl1, "TotalPrice");
 
-                                foreach (DataRow dr12 in ddtbl1.Rows)
-                                {
-                                    dblOrderSubtotal = dblOrderSubtotal + GeneralFunctions.fnDouble(dr12["TotalPrice"].ToString()) + GeneralFunctions.fnDouble(dr12["Discount"].ToString());
-                                }
-
-                                //dblOrderSubtotal = Settings.TaxInclusive == "N" ? dblOrderSubtotal : dblOrderSubtotal - dblTax;
-
-                                if (strservice == "Rent")
-                                {
-                                    if (intHeaderStatus == 15) // issue
-                                    {
-                                        drep_InvMain.subrepSubtotal.ReportSource = drep_InvRentSubTotal;
-                                        drep_InvRentSubTotal.DecimalPlace = Settings.DecimalPlace;
-                                        drep_InvRentSubTotal.rSubTotal.Text = dblOrderSubtotal.ToString();
-                                        drep_InvRentSubTotal.rDeposit.Text = dblRentDeposit.ToString();
-                                        drep_InvRentSubTotal.rDiscount.Text = dblDiscount.ToString();
-                                        drep_InvRentSubTotal.DR = strDiscountReason;
-                                        drep_InvRentSubTotal.rTax.Text = dblTax.ToString();
+                                        if (Settings.ShowFeesInReceipt == "Y")
+                                        {
+                                            drep_InvLine.rFeesTxt.Visible = true;
+                                            drep_InvLine.rFeesTxt.DataBindings.Add("Text", ddtbl1, "FeesText");
+                                        }
+                                        else
+                                        {
+                                            drep_InvLine.rFeesTxt.Visibility=Visibility.Collapsed;
+                                        }*/
                                     }
 
-                                    if (intHeaderStatus == 16) // return
+                                    foreach (DataRow dr12 in ddtbl1.Rows)
                                     {
-                                        if (calcrent == "N")
+                                        dblOrderSubtotal = dblOrderSubtotal + GeneralFunctions.fnDouble(dr12["TotalPrice"].ToString()) + GeneralFunctions.fnDouble(dr12["Discount"].ToString());
+                                    }
+
+                                    //dblOrderSubtotal = Settings.TaxInclusive == "N" ? dblOrderSubtotal : dblOrderSubtotal - dblTax;
+
+                                    if (strservice == "Rent")
+                                    {
+                                        if (intHeaderStatus == 15) // issue
                                         {
-                                            if (dblOrderTotal != 0)
+                                            drep_InvMain.subrepSubtotal.ReportSource = drep_InvRentSubTotal;
+                                            drep_InvRentSubTotal.DecimalPlace = Settings.DecimalPlace;
+                                            drep_InvRentSubTotal.rSubTotal.Text = dblOrderSubtotal.ToString();
+                                            drep_InvRentSubTotal.rDeposit.Text = dblRentDeposit.ToString();
+                                            drep_InvRentSubTotal.rDiscount.Text = dblDiscount.ToString();
+                                            drep_InvRentSubTotal.DR = strDiscountReason;
+                                            drep_InvRentSubTotal.rTax.Text = dblTax.ToString();
+                                        }
+
+                                        if (intHeaderStatus == 16) // return
+                                        {
+                                            if (calcrent == "N")
+                                            {
+                                                if (dblOrderTotal != 0)
+                                                {
+                                                    drep_InvMain.subrepSubtotal.ReportSource = drep_InvRentReturnSubTotal;
+                                                    drep_InvRentReturnSubTotal.DecimalPlace = Settings.DecimalPlace;
+                                                    drep_InvRentReturnSubTotal.rReturnDeposit.Text = dblOrderTotal.ToString();
+                                                }
+                                            }
+                                            if (calcrent == "Y")
                                             {
                                                 drep_InvMain.subrepSubtotal.ReportSource = drep_InvRentReturnSubTotal;
                                                 drep_InvRentReturnSubTotal.DecimalPlace = Settings.DecimalPlace;
-                                                drep_InvRentReturnSubTotal.rReturnDeposit.Text = dblOrderTotal.ToString();
+                                                drep_InvRentReturnSubTotal.rReturnDeposit.Text = (-dblRentDeposit).ToString();
                                             }
                                         }
-                                        if (calcrent == "Y")
+                                    }
+                                    else if (strservice == "Repair")
+                                    {
+                                        if (intHeaderStatus == 17) // issue
                                         {
-                                            drep_InvMain.subrepSubtotal.ReportSource = drep_InvRentReturnSubTotal;
-                                            drep_InvRentReturnSubTotal.DecimalPlace = Settings.DecimalPlace;
-                                            drep_InvRentReturnSubTotal.rReturnDeposit.Text = (-dblRentDeposit).ToString();
+                                            drep_InvMain.subrepSubtotal.ReportSource = drep_InvRentSubTotal;
+                                            drep_InvRentSubTotal.DecimalPlace = Settings.DecimalPlace;
+                                            drep_InvRentSubTotal.rSubTotal.Text = dblOrderSubtotal.ToString();
+                                            drep_InvRentSubTotal.rDeposit.Text = dblRentDeposit.ToString();
+                                            drep_InvRentSubTotal.rDiscount.Text = dblDiscount.ToString();
+                                            drep_InvRentSubTotal.DR = strDiscountReason;
+                                            drep_InvRentSubTotal.rw1.Visible = false;
+                                            drep_InvRentSubTotal.rw2.Visible = false;
+                                            drep_InvRentSubTotal.rTax.Text = dblTax.ToString();
                                         }
                                     }
-                                }
-                                else if (strservice == "Repair")
-                                {
-                                    if (intHeaderStatus == 17) // issue
-                                    {
-                                        drep_InvMain.subrepSubtotal.ReportSource = drep_InvRentSubTotal;
-                                        drep_InvRentSubTotal.DecimalPlace = Settings.DecimalPlace;
-                                        drep_InvRentSubTotal.rSubTotal.Text = dblOrderSubtotal.ToString();
-                                        drep_InvRentSubTotal.rDeposit.Text = dblRentDeposit.ToString();
-                                        drep_InvRentSubTotal.rDiscount.Text = dblDiscount.ToString();
-                                        drep_InvRentSubTotal.DR = strDiscountReason;
-                                        drep_InvRentSubTotal.rw1.Visible = false;
-                                        drep_InvRentSubTotal.rw2.Visible = false;
-                                        drep_InvRentSubTotal.rTax.Text = dblTax.ToString();
-                                    }
-                                }
-                                else
-                                {
-                                    drep_InvMain.subrepSubtotal.ReportSource = drep_InvSubtotal;
-                                    drep_InvSubtotal.DecimalPlace = Settings.DecimalPlace;
-                                    drep_InvSubtotal.rSubTotal.Text = dblOrderSubtotal.ToString();
-                                    drep_InvSubtotal.rDiscount.Text = dblDiscount.ToString();
-                                    drep_InvSubtotal.DR = strDiscountReason;
-                                    drep_InvSubtotal.rTax.Text = dblTax.ToString();
-                                }
-
-                                if (dblTax != 0)
-                                {
-                                    ddtbl2.Columns.Add("Name", System.Type.GetType("System.String"));
-                                    ddtbl2.Columns.Add("Amount", System.Type.GetType("System.String"));
-
-                                    if (dblTax1 != 0)
-                                    {
-                                        ddtbl2.Rows.Add(new object[] { strTaxNM1, dblTax1.ToString() });
-                                    }
-
-                                    if (dblTax2 != 0)
-                                    {
-                                        ddtbl2.Rows.Add(new object[] { strTaxNM2, dblTax2.ToString() });
-                                    }
-
-                                    if (dblTax3 != 0)
-                                    {
-                                        ddtbl2.Rows.Add(new object[] { strTaxNM3, dblTax3.ToString() });
-                                    }
-
-                                    if (dblDTax != 0)
-                                    {
-                                        ddtbl2.Rows.Add(new object[] { "Dest. Tax: " + strDTaxNM, dblDTax.ToString() });
-                                    }
-
-                                    drep_InvMain.subrepTax.ReportSource = drep_InvTax;
-                                    drep_InvTax.DecimalPlace = Settings.DecimalPlace;
-
-                                    drep_InvTax.Report.DataSource = ddtbl2;
-                                    drep_InvTax.rDTax1.DataBindings.Add("Text", ddtbl2, "Name");
-                                    drep_InvTax.rDTax2.DataBindings.Add("Text", ddtbl2, "Amount");
-                                }
-
-                                PosDataObject.POS dobjPOS23 = new PosDataObject.POS();
-                                dobjPOS23.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                                if (intHeaderStatus != 18) ddtbl5 = dobjPOS23.FetchInvoiceCoupons(intINV);
-                                else ddtbl5 = dobjPOS23.FetchInvoiceCoupons(RprParent);
-                                if (ddtbl5.Rows.Count > 0)
-                                {
-                                    drep_InvMain.subrepCoupon.ReportSource = drep_InvCoupon;
-                                    drep_InvCoupon.DecimalPlace = Settings.DecimalPlace;
-                                    drep_InvCoupon.Report.DataSource = dtbl5;
-                                    drep_InvCoupon.rAmt.Text = dblCoupon.ToString();
-                                    drep_InvCoupon.rDTax1.DataBindings.Add("Text", ddtbl5, "Name");
-                                    drep_InvCoupon.rDTax2.DataBindings.Add("Text", ddtbl5, "Amount");
-                                }
-
-                                PosDataObject.POS dobjPOS4 = new PosDataObject.POS();
-                                dobjPOS4.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                                ddtbl3 = dobjPOS4.FetchInvoiceTender(intTranNo);
-                                ddtbl3 = RearrangeTenderForCashBack(intTranNo, ddtbl3);
-
-                                boolHATender = false;
-                                boolSCrdtTender = false;
-
-                                dblTenderAmt = 0;
-                                TenderCount = 0;
-                                TenderCount = ddtbl3.Rows.Count;
-                                foreach (DataRow dr1 in ddtbl3.Rows)
-                                {
-                                    if (dr1["DisplayAs"].ToString() == "Debit Card Total") continue;
-                                    dblTenderAmt = dblTenderAmt + GeneralFunctions.fnDouble(dr1["Amount"].ToString());
-
-                                    if (dr1["Name"].ToString() == "House Account") boolHATender = true;
-                                    if (dr1["Name"].ToString() == "Store Credit") boolSCrdtTender = true;
-                                }
-
-                                drep_InvMain.subrepTender.ReportSource = drep_InvTendering;
-                                drep_InvTendering.Report.DataSource = ddtbl3;
-                                drep_InvTendering.DecimalPlace = Settings.DecimalPlace;
-
-                                if (boolHATender && (Settings.HouseAccountBalanceInReceipt == "Y"))
-                                {
-                                    PosDataObject.POS obcc99 = new PosDataObject.POS();
-                                    obcc99.Connection = SystemVariables.Conn;
-                                    double dval = obcc99.FetchHouseAccountBalanceForThisReceipt(intINV, intCID);
-                                    drep_InvMain.subrepHA.ReportSource = drep_InvHA;
-                                    drep_InvHA.DecimalPlace = Settings.DecimalPlace;
-                                    drep_InvHA.rAmt.Text = dval.ToString();
-                                }
-
-                                if (boolSCrdtTender) // Print Store Credit Balance
-                                {
-                                    PosDataObject.POS objscrtbal1 = new PosDataObject.POS();
-                                    objscrtbal1.Connection = SystemVariables.Conn;
-                                    double dval = objscrtbal1.GetCustomerStoreCreditBalance(intCID);
-                                    drep_InvMain.subrepSCrdt.ReportSource = drep_InvSC;
-                                    drep_InvSC.DecimalPlace = Settings.DecimalPlace;
-                                    drep_InvSC.rAmt.Text = dval.ToString();
-                                }
-
-                                if (TenderCount == 0) drep_InvTendering.lbTenderText.Text = "";
-
-                                if (Settings.ShowFeesInReceipt == "Y")
-                                {
-                                    bool bfdata = false;
-                                    bool bftx = false;
-                                    DataTable dFees = FetchInvFees(intINV);
-
-                                    if (dblFees + dblFeesCoupon != 0)
-                                    {
-                                        if (dFees.Rows.Count == 1) drep_InvTendering.lbFees.Text = dFees.Rows[0]["FeesName"].ToString();
-                                        drep_InvTendering.rFees.Text = (dblFees + dblFeesCoupon).ToString();
-                                        drep_InvTendering.rFees.Visible = true;
-                                        drep_InvTendering.lbFees.Visible = true;
-                                    }
                                     else
                                     {
-                                        bfdata = true;
+                                        drep_InvMain.subrepSubtotal.ReportSource = drep_InvSubtotal;
+                                        drep_InvSubtotal.DecimalPlace = Settings.DecimalPlace;
+                                        drep_InvSubtotal.rSubTotal.Text = dblOrderSubtotal.ToString();
+                                        drep_InvSubtotal.rDiscount.Text = dblDiscount.ToString();
+                                        drep_InvSubtotal.DR = strDiscountReason;
+                                        drep_InvSubtotal.rTax.Text = dblTax.ToString();
                                     }
-                                    if (dblFeesTax + dblFeesCouponTax != 0)
-                                    {
-                                        if (dFees.Rows.Count == 1) drep_InvTendering.lbFeeTx.Text = dFees.Rows[0]["FeesName"].ToString() + " " + "Tax";
-                                        drep_InvTendering.rFeeTx.Text = (dblFeesTax + dblFeesCouponTax).ToString();
-                                        drep_InvTendering.rFeeTx.Visible = true;
-                                        drep_InvTendering.lbFeeTx.Visible = true;
-                                    }
-                                    else
-                                    {
-                                        bftx = true;
-                                    }
-                                    if ((bfdata) && (bftx))
-                                    {
-                                        drep_InvTendering.ReportHeader.Visible = false;
-                                    }
-                                }
 
-                                if ((intHeaderStatus == 15) && (calcrent == "Y")) drep_InvTendering.rTotal.Text = dblRentDeposit.ToString();
-                                else if ((intHeaderStatus == 15) && (calcrent == "N")) drep_InvTendering.rTotal.Text = (dblOrderTotal + dblRentDeposit).ToString();
-                                else drep_InvTendering.rTotal.Text = dblOrderTotal.ToString();
-
-                                //drep_InvTendering.rTotal.Text = dblOrderTotal.ToString();
-
-                                drep_InvTendering.rTenderName.DataBindings.Add("Text", ddtbl3, "DisplayAs");
-                                drep_InvTendering.rTenderAmt.DataBindings.Add("Text", ddtbl3, "Amount");
-
-                                if (strservice == "Repair")
-                                {
-                                    if (intHeaderStatus == 17)
+                                    if (dblTax != 0)
                                     {
-                                        drep_InvTendering.rlbAdvance.Text = Properties.Resources.Deposit_Amount;
-                                        drep_InvTendering.rAdvance.Text = dblRepairAdvanceAmount.ToString();
-                                        drep_InvTendering.rlbDue.Text = Properties.Resources.Balance_Due;
-                                        drep_InvTendering.rDue.Text = (dblRepairAmount - dblRepairAdvanceAmount).ToString();
+                                        ddtbl2.Columns.Add("Name", System.Type.GetType("System.String"));
+                                        ddtbl2.Columns.Add("Amount", System.Type.GetType("System.String"));
+
+                                        if (dblTax1 != 0)
+                                        {
+                                            ddtbl2.Rows.Add(new object[] { strTaxNM1, dblTax1.ToString() });
+                                        }
+
+                                        if (dblTax2 != 0)
+                                        {
+                                            ddtbl2.Rows.Add(new object[] { strTaxNM2, dblTax2.ToString() });
+                                        }
+
+                                        if (dblTax3 != 0)
+                                        {
+                                            ddtbl2.Rows.Add(new object[] { strTaxNM3, dblTax3.ToString() });
+                                        }
+
+                                        if (dblDTax != 0)
+                                        {
+                                            ddtbl2.Rows.Add(new object[] { "Dest. Tax: " + strDTaxNM, dblDTax.ToString() });
+                                        }
+
+                                        drep_InvMain.subrepTax.ReportSource = drep_InvTax;
+                                        drep_InvTax.DecimalPlace = Settings.DecimalPlace;
+
+                                        drep_InvTax.Report.DataSource = ddtbl2;
+                                        drep_InvTax.rDTax1.DataBindings.Add("Text", ddtbl2, "Name");
+                                        drep_InvTax.rDTax2.DataBindings.Add("Text", ddtbl2, "Amount");
                                     }
-                                    if (intHeaderStatus == 18)
+
+                                    PosDataObject.POS dobjPOS23 = new PosDataObject.POS();
+                                    dobjPOS23.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                    if (intHeaderStatus != 18) ddtbl5 = dobjPOS23.FetchInvoiceCoupons(intINV);
+                                    else ddtbl5 = dobjPOS23.FetchInvoiceCoupons(RprParent);
+                                    if (ddtbl5.Rows.Count > 0)
                                     {
-                                        if (dblRepairAdvanceAmount > 0)
+                                        drep_InvMain.subrepCoupon.ReportSource = drep_InvCoupon;
+                                        drep_InvCoupon.DecimalPlace = Settings.DecimalPlace;
+                                        drep_InvCoupon.Report.DataSource = dtbl5;
+                                        drep_InvCoupon.rAmt.Text = dblCoupon.ToString();
+                                        drep_InvCoupon.rDTax1.DataBindings.Add("Text", ddtbl5, "Name");
+                                        drep_InvCoupon.rDTax2.DataBindings.Add("Text", ddtbl5, "Amount");
+                                    }
+
+                                    PosDataObject.POS dobjPOS4 = new PosDataObject.POS();
+                                    dobjPOS4.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                    ddtbl3 = dobjPOS4.FetchInvoiceTender(intTranNo);
+                                    ddtbl3 = RearrangeTenderForCashBack(intTranNo, ddtbl3);
+
+                                    boolHATender = false;
+                                    boolSCrdtTender = false;
+
+                                    dblTenderAmt = 0;
+                                    TenderCount = 0;
+                                    TenderCount = ddtbl3.Rows.Count;
+                                    foreach (DataRow dr1 in ddtbl3.Rows)
+                                    {
+                                        if (dr1["DisplayAs"].ToString() == "Debit Card Total") continue;
+                                        dblTenderAmt = dblTenderAmt + GeneralFunctions.fnDouble(dr1["Amount"].ToString());
+
+                                        if (dr1["Name"].ToString() == "House Account") boolHATender = true;
+                                        if (dr1["Name"].ToString() == "Store Credit") boolSCrdtTender = true;
+                                    }
+
+                                    drep_InvMain.subrepTender.ReportSource = drep_InvTendering;
+                                    drep_InvTendering.Report.DataSource = ddtbl3;
+                                    drep_InvTendering.DecimalPlace = Settings.DecimalPlace;
+
+                                    if (boolHATender && (Settings.HouseAccountBalanceInReceipt == "Y"))
+                                    {
+                                        PosDataObject.POS obcc99 = new PosDataObject.POS();
+                                        obcc99.Connection = SystemVariables.Conn;
+                                        double dval = obcc99.FetchHouseAccountBalanceForThisReceipt(intINV, intCID);
+                                        drep_InvMain.subrepHA.ReportSource = drep_InvHA;
+                                        drep_InvHA.DecimalPlace = Settings.DecimalPlace;
+                                        drep_InvHA.rAmt.Text = dval.ToString();
+                                    }
+
+                                    if (boolSCrdtTender) // Print Store Credit Balance
+                                    {
+                                        PosDataObject.POS objscrtbal1 = new PosDataObject.POS();
+                                        objscrtbal1.Connection = SystemVariables.Conn;
+                                        double dval = objscrtbal1.GetCustomerStoreCreditBalance(intCID);
+                                        drep_InvMain.subrepSCrdt.ReportSource = drep_InvSC;
+                                        drep_InvSC.DecimalPlace = Settings.DecimalPlace;
+                                        drep_InvSC.rAmt.Text = dval.ToString();
+                                    }
+
+                                    if (TenderCount == 0) drep_InvTendering.lbTenderText.Text = "";
+
+                                    if (Settings.ShowFeesInReceipt == "Y")
+                                    {
+                                        bool bfdata = false;
+                                        bool bftx = false;
+                                        DataTable dFees = FetchInvFees(intINV);
+
+                                        if (dblFees + dblFeesCoupon != 0)
+                                        {
+                                            if (dFees.Rows.Count == 1) drep_InvTendering.lbFees.Text = dFees.Rows[0]["FeesName"].ToString();
+                                            drep_InvTendering.rFees.Text = (dblFees + dblFeesCoupon).ToString();
+                                            drep_InvTendering.rFees.Visible = true;
+                                            drep_InvTendering.lbFees.Visible = true;
+                                        }
+                                        else
+                                        {
+                                            bfdata = true;
+                                        }
+                                        if (dblFeesTax + dblFeesCouponTax != 0)
+                                        {
+                                            if (dFees.Rows.Count == 1) drep_InvTendering.lbFeeTx.Text = dFees.Rows[0]["FeesName"].ToString() + " " + "Tax";
+                                            drep_InvTendering.rFeeTx.Text = (dblFeesTax + dblFeesCouponTax).ToString();
+                                            drep_InvTendering.rFeeTx.Visible = true;
+                                            drep_InvTendering.lbFeeTx.Visible = true;
+                                        }
+                                        else
+                                        {
+                                            bftx = true;
+                                        }
+                                        if ((bfdata) && (bftx))
+                                        {
+                                            drep_InvTendering.ReportHeader.Visible = false;
+                                        }
+                                    }
+
+                                    if ((intHeaderStatus == 15) && (calcrent == "Y")) drep_InvTendering.rTotal.Text = dblRentDeposit.ToString();
+                                    else if ((intHeaderStatus == 15) && (calcrent == "N")) drep_InvTendering.rTotal.Text = (dblOrderTotal + dblRentDeposit).ToString();
+                                    else drep_InvTendering.rTotal.Text = dblOrderTotal.ToString();
+
+                                    //drep_InvTendering.rTotal.Text = dblOrderTotal.ToString();
+
+                                    drep_InvTendering.rTenderName.DataBindings.Add("Text", ddtbl3, "DisplayAs");
+                                    drep_InvTendering.rTenderAmt.DataBindings.Add("Text", ddtbl3, "Amount");
+
+                                    if (strservice == "Repair")
+                                    {
+                                        if (intHeaderStatus == 17)
                                         {
                                             drep_InvTendering.rlbAdvance.Text = Properties.Resources.Deposit_Amount;
                                             drep_InvTendering.rAdvance.Text = dblRepairAdvanceAmount.ToString();
                                             drep_InvTendering.rlbDue.Text = Properties.Resources.Balance_Due;
                                             drep_InvTendering.rDue.Text = (dblRepairAmount - dblRepairAdvanceAmount).ToString();
                                         }
-                                        else
+                                        if (intHeaderStatus == 18)
                                         {
-                                            drep_InvTendering.rlbAdvance.Text = "";
-                                            drep_InvTendering.rAdvance.Text = "";
-                                            drep_InvTendering.rlbDue.Text = "";
-                                            drep_InvTendering.rDue.Text = "";
+                                            if (dblRepairAdvanceAmount > 0)
+                                            {
+                                                drep_InvTendering.rlbAdvance.Text = Properties.Resources.Deposit_Amount;
+                                                drep_InvTendering.rAdvance.Text = dblRepairAdvanceAmount.ToString();
+                                                drep_InvTendering.rlbDue.Text = Properties.Resources.Balance_Due;
+                                                drep_InvTendering.rDue.Text = (dblRepairAmount - dblRepairAdvanceAmount).ToString();
+                                            }
+                                            else
+                                            {
+                                                drep_InvTendering.rlbAdvance.Text = "";
+                                                drep_InvTendering.rAdvance.Text = "";
+                                                drep_InvTendering.rlbDue.Text = "";
+                                                drep_InvTendering.rDue.Text = "";
 
-                                            drep_InvTendering.rtr1.HeightF = 1.0f;
-                                            drep_InvTendering.rtr2.HeightF = 1.0f;
-                                            drep_InvTendering.rtbl.HeightF = 55.0f;
-                                            drep_InvTendering.PageHeader.HeightF = 55.0f;
+                                                drep_InvTendering.rtr1.HeightF = 1.0f;
+                                                drep_InvTendering.rtr2.HeightF = 1.0f;
+                                                drep_InvTendering.rtbl.HeightF = 55.0f;
+                                                drep_InvTendering.PageHeader.HeightF = 55.0f;
+                                            }
+                                        }
+                                    }
+                                    else
+                                    {
+                                        drep_InvTendering.rlbAdvance.Text = "";
+                                        drep_InvTendering.rAdvance.Text = "";
+                                        drep_InvTendering.rlbDue.Text = "";
+                                        drep_InvTendering.rDue.Text = "";
+
+                                        drep_InvTendering.rtr1.HeightF = 1.0f;
+                                        drep_InvTendering.rtr2.HeightF = 1.0f;
+                                        drep_InvTendering.rtbl.HeightF = 55.0f;
+                                        drep_InvTendering.PageHeader.HeightF = 55.0f;
+                                    }
+
+                                    EffectiveTotal = 0;
+                                    if ((intHeaderStatus == 15) && (calcrent == "Y")) EffectiveTotal = dblRentDeposit;
+                                    else if ((intHeaderStatus == 15) && (calcrent == "N")) EffectiveTotal = dblOrderTotal + dblRentDeposit;
+                                    else if (intHeaderStatus == 17) EffectiveTotal = dblRepairAdvanceAmount;
+                                    else if (intHeaderStatus == 18) EffectiveTotal = dblRepairAmount - dblRepairAdvanceAmount;
+                                    else EffectiveTotal = dblOrderTotal;
+
+                                    if (dblTenderAmt != EffectiveTotal)
+                                    {
+                                        drep_InvTendering.ChangeDue = true;
+                                        drep_InvTendering.ReportFooter.Visible = true;
+                                        drep_InvTendering.rChangeDueText.Text = Properties.Resources.Change;
+                                        drep_InvTendering.rChangeDue.Text = Convert.ToString(dblTenderAmt - EffectiveTotal);
+                                    }
+                                    else
+                                    {
+                                        drep_InvTendering.ChangeDue = false;
+                                        drep_InvTendering.ReportFooter.Visible = false;
+                                    }
+
+                                    if ((intHeaderStatus == 17) || (intHeaderStatus == 18))
+                                    {
+                                        //drep_InvTendering.ChangeDue = false;
+                                        //drep_InvTendering.ReportFooter.Visibility=Visibility.Collapsed;
+                                    }
+
+                                    if (Settings.POSShowGiftCertBalance == "Y")
+                                    {
+                                        PosDataObject.POS dobjPOS5 = new PosDataObject.POS();
+                                        dobjPOS5.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                        dtbl4 = dobjPOS5.ActiveGiftCert(intINV, Settings.CentralExportImport, Settings.StoreCode);
+                                        if (dtbl4.Rows.Count > 0)
+                                        {
+                                            drep_InvMain.subrepGC.ReportSource = drep_InvGC;
+                                            drep_InvGC.Report.DataSource = ddtbl4;
+                                            drep_InvGC.DecimalPlace = Settings.DecimalPlace;
+                                            drep_InvGC.rGCHeader.Text = Properties.Resources.Gift_Cert__with_balance_as_on__ + DateTime.Today.Date.ToShortDateString();
+                                            drep_InvGC.rGCName.DataBindings.Add("Text", ddtbl4, "GC");
+                                            drep_InvGC.rGCAmt.DataBindings.Add("Text", ddtbl4, "GCAMT");
+                                        }
+                                    }
+
+                                    // EBT Balance on Receipt
+
+                                    PosDataObject.POS objPOS88 = new PosDataObject.POS();
+                                    objPOS88.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                    DataTable ddtblEBT = objPOS88.FetchEBTBalanceFromReceipt(intINV);
+                                    if (ddtblEBT.Rows.Count > 0)
+                                    {
+                                        OfflineRetailV2.Report.Sales.repInvEBT drep_InvEBT = new OfflineRetailV2.Report.Sales.repInvEBT();
+                                        drep_InvMain.subrepEBT.ReportSource = drep_InvEBT;
+                                        drep_InvEBT.Report.DataSource = ddtblEBT;
+                                        drep_InvEBT.DecimalPlace = Settings.DecimalPlace;
+
+                                        drep_InvEBT.rEBTCard.DataBindings.Add("Text", ddtblEBT, "CardNo");
+                                        drep_InvEBT.rEBTBal.DataBindings.Add("Text", ddtblEBT, "CardBalance");
+                                    }
+
+
+                                    prmmgc = 0;
+                                    PosDataObject.POS obcc01mgc1 = new PosDataObject.POS();
+                                    obcc01mgc1.Connection = SystemVariables.Conn;
+                                    prmmgc = obcc01mgc1.GetTranIDFromInvoiceID(intINV);
+                                    DataTable ccdtbl11mgc1 = new DataTable();
+                                    PosDataObject.POS obcc11mgc1 = new PosDataObject.POS();
+                                    obcc11mgc1.Connection = SystemVariables.Conn;
+                                    ccdtbl11mgc1 = obcc11mgc1.FetchMercuryGiftCardData(prmmgc);
+
+                                    if (ccdtbl11mgc1.Rows.Count > 0)
+                                    {
+                                        drep_InvMain.subrepMGC.ReportSource = drep_InvMGC;
+                                        drep_InvMGC.Report.DataSource = ccdtbl11mgc1;
+                                        drep_InvMGC.DecimalPlace = Settings.DecimalPlace;
+                                        drep_InvMGC.rGCName.DataBindings.Add("Text", ccdtbl11mgc1, "RefCardAct");
+                                        drep_InvMGC.rGCAmt.DataBindings.Add("Text", ccdtbl11mgc1, "RefCardBalance");
+                                    }
+
+
+                                    if (Settings.POSPrintInvoice == 0)
+                                    {
+                                        //frmPreviewControl1 frm_PreviewControl = new frmPreviewControl1();
+                                        try
+                                        {
+                                            if (Settings.ReportPrinterName != "") drep_InvMain.PrinterName = Settings.ReportPrinterName;
+                                            drep_InvMain.CreateDocument();
+                                            drep_InvMain.PrintingSystem.ShowMarginsWarning = false;
+                                            drep_InvMain.PrintingSystem.ShowPrintStatusDialog = false;
+
+                                            //drep_InvMain.ShowPreviewDialog();
+
+                                            DocumentPreviewWindow window = new DocumentPreviewWindow() { WindowState = WindowState.Maximized };
+                                            window.PreviewControl.DocumentSource = drep_InvMain;
+                                            window.ShowDialog();
+
+                                        }
+                                        finally
+                                        {
+                                            drep_InvHeader1.Dispose();
+                                            drep_InvHeader2.Dispose();
+                                            drep_InvLine.Dispose();
+                                            drep_InvSubtotal.Dispose();
+                                            drep_InvTax.Dispose();
+                                            drep_InvTendering.Dispose();
+                                            drep_InvGC.Dispose();
+                                            drep_InvHA.Dispose();
+                                            drep_InvCoupon.Dispose();
+                                            drep_InvMain.Dispose();
+
+                                            ddtbl.Dispose();
+                                            ddtbl1.Dispose();
+                                            ddtbl2.Dispose();
+                                            ddtbl3.Dispose();
+                                            ddtbl4.Dispose();
+                                            ddtbl5.Dispose();
+                                            ccdtbl11mgc1.Dispose();
+                                        }
+                                    }
+
+                                    if (Settings.POSPrintInvoice == 1)
+                                    {
+                                        try
+                                        {
+                                            drep_InvMain.CreateDocument();
+                                            drep_InvMain.PrintingSystem.ShowMarginsWarning = false;
+                                            drep_InvMain.PrinterName = Settings.ReceiptPrinterName;
+                                            GeneralFunctions.PrintReport(drep_InvMain);
+                                        }
+                                        catch
+                                        {
+                                        }
+                                        finally
+                                        {
+                                            drep_InvMain.Dispose();
+                                            drep_InvHeader1.Dispose();
+                                            drep_InvHeader2.Dispose();
+                                            drep_InvLine.Dispose();
+                                            drep_InvSubtotal.Dispose();
+                                            drep_InvTax.Dispose();
+                                            drep_InvTendering.Dispose();
+                                            drep_InvHA.Dispose();
+                                            drep_InvGC.Dispose();
+                                            drep_InvCoupon.Dispose();
+                                            ddtbl.Dispose();
+                                            ddtbl1.Dispose();
+                                            ddtbl2.Dispose();
+                                            ddtbl3.Dispose();
+                                            ddtbl4.Dispose();
+                                            ddtbl5.Dispose();
                                         }
                                     }
                                 }
-                                else
-                                {
-                                    drep_InvTendering.rlbAdvance.Text = "";
-                                    drep_InvTendering.rAdvance.Text = "";
-                                    drep_InvTendering.rlbDue.Text = "";
-                                    drep_InvTendering.rDue.Text = "";
 
-                                    drep_InvTendering.rtr1.HeightF = 1.0f;
-                                    drep_InvTendering.rtr2.HeightF = 1.0f;
-                                    drep_InvTendering.rtbl.HeightF = 55.0f;
-                                    drep_InvTendering.PageHeader.HeightF = 55.0f;
-                                }
 
-                                EffectiveTotal = 0;
-                                if ((intHeaderStatus == 15) && (calcrent == "Y")) EffectiveTotal = dblRentDeposit;
-                                else if ((intHeaderStatus == 15) && (calcrent == "N")) EffectiveTotal = dblOrderTotal + dblRentDeposit;
-                                else if (intHeaderStatus == 17) EffectiveTotal = dblRepairAdvanceAmount;
-                                else if (intHeaderStatus == 18) EffectiveTotal = dblRepairAmount - dblRepairAdvanceAmount;
-                                else EffectiveTotal = dblOrderTotal;
 
-                                if (dblTenderAmt != EffectiveTotal)
-                                {
-                                    drep_InvTendering.ChangeDue = true;
-                                    drep_InvTendering.ReportFooter.Visible = true;
-                                    drep_InvTendering.rChangeDueText.Text = Properties.Resources.Change;
-                                    drep_InvTendering.rChangeDue.Text = Convert.ToString(dblTenderAmt - EffectiveTotal);
-                                }
-                                else
-                                {
-                                    drep_InvTendering.ChangeDue = false;
-                                    drep_InvTendering.ReportFooter.Visible = false;
-                                }
 
-                                if ((intHeaderStatus == 17) || (intHeaderStatus == 18))
-                                {
-                                    //drep_InvTendering.ChangeDue = false;
-                                    //drep_InvTendering.ReportFooter.Visibility=Visibility.Collapsed;
-                                }
 
-                                if (Settings.POSShowGiftCertBalance == "Y")
+
+
+
+
+
+
+
+
+
+                                if (blHouseAccountPayment)
                                 {
-                                    PosDataObject.POS dobjPOS5 = new PosDataObject.POS();
-                                    dobjPOS5.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                                    dtbl4 = dobjPOS5.ActiveGiftCert(intINV, Settings.CentralExportImport, Settings.StoreCode);
-                                    if (dtbl4.Rows.Count > 0)
+                                    DataTable ddtbl = new DataTable();
+                                    PosDataObject.POS dobjPOS1 = new PosDataObject.POS();
+                                    dobjPOS1.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                    ddtbl = dobjPOS1.FetchInvoiceHeader(intINV, Settings.StoreCode);
+
+                                    dlogo = new DataTable();
+                                    objPOS1.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                    dlogo = objPOS1.FetchStoreLogo();
+                                    boolnulllogo = false;
+                                    foreach (DataRow drl1 in ddtbl.Rows)
                                     {
-                                        drep_InvMain.subrepGC.ReportSource = drep_InvGC;
-                                        drep_InvGC.Report.DataSource = ddtbl4;
-                                        drep_InvGC.DecimalPlace = Settings.DecimalPlace;
-                                        drep_InvGC.rGCHeader.Text = Properties.Resources.Gift_Cert__with_balance_as_on__ + DateTime.Today.Date.ToShortDateString();
-                                        drep_InvGC.rGCName.DataBindings.Add("Text", ddtbl4, "GC");
-                                        drep_InvGC.rGCAmt.DataBindings.Add("Text", ddtbl4, "GCAMT");
-                                    }
-                                }
-
-                                // EBT Balance on Receipt
-
-                                PosDataObject.POS objPOS88 = new PosDataObject.POS();
-                                objPOS88.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                                DataTable ddtblEBT = objPOS88.FetchEBTBalanceFromReceipt(intINV);
-                                if (ddtblEBT.Rows.Count > 0)
-                                {
-                                    OfflineRetailV2.Report.Sales.repInvEBT drep_InvEBT = new OfflineRetailV2.Report.Sales.repInvEBT();
-                                    drep_InvMain.subrepEBT.ReportSource = drep_InvEBT;
-                                    drep_InvEBT.Report.DataSource = ddtblEBT;
-                                    drep_InvEBT.DecimalPlace = Settings.DecimalPlace;
-
-                                    drep_InvEBT.rEBTCard.DataBindings.Add("Text", ddtblEBT, "CardNo");
-                                    drep_InvEBT.rEBTBal.DataBindings.Add("Text", ddtblEBT, "CardBalance");
-                                }
-
-
-                                prmmgc = 0;
-                                PosDataObject.POS obcc01mgc1 = new PosDataObject.POS();
-                                obcc01mgc1.Connection = SystemVariables.Conn;
-                                prmmgc = obcc01mgc1.GetTranIDFromInvoiceID(intINV);
-                                DataTable ccdtbl11mgc1 = new DataTable();
-                                PosDataObject.POS obcc11mgc1 = new PosDataObject.POS();
-                                obcc11mgc1.Connection = SystemVariables.Conn;
-                                ccdtbl11mgc1 = obcc11mgc1.FetchMercuryGiftCardData(prmmgc);
-
-                                if (ccdtbl11mgc1.Rows.Count > 0)
-                                {
-                                    drep_InvMain.subrepMGC.ReportSource = drep_InvMGC;
-                                    drep_InvMGC.Report.DataSource = ccdtbl11mgc1;
-                                    drep_InvMGC.DecimalPlace = Settings.DecimalPlace;
-                                    drep_InvMGC.rGCName.DataBindings.Add("Text", ccdtbl11mgc1, "RefCardAct");
-                                    drep_InvMGC.rGCAmt.DataBindings.Add("Text", ccdtbl11mgc1, "RefCardBalance");
-                                }
-
-
-                                if (Settings.POSPrintInvoice == 0)
-                                {
-                                    //frmPreviewControl1 frm_PreviewControl = new frmPreviewControl1();
-                                    try
-                                    {
-                                        if (Settings.ReportPrinterName != "") drep_InvMain.PrinterName = Settings.ReportPrinterName;
-                                        drep_InvMain.CreateDocument();
-                                        drep_InvMain.PrintingSystem.ShowMarginsWarning = false;
-                                        drep_InvMain.PrintingSystem.ShowPrintStatusDialog = false;
-
-                                        //drep_InvMain.ShowPreviewDialog();
-
-                                        DocumentPreviewWindow window = new DocumentPreviewWindow() { WindowState = WindowState.Maximized };
-                                        window.PreviewControl.DocumentSource = drep_InvMain;
-                                        window.ShowDialog();
-
-                                    }
-                                    finally
-                                    {
-                                        drep_InvHeader1.Dispose();
-                                        drep_InvHeader2.Dispose();
-                                        drep_InvLine.Dispose();
-                                        drep_InvSubtotal.Dispose();
-                                        drep_InvTax.Dispose();
-                                        drep_InvTendering.Dispose();
-                                        drep_InvGC.Dispose();
-                                        drep_InvHA.Dispose();
-                                        drep_InvCoupon.Dispose();
-                                        drep_InvMain.Dispose();
-
-                                        ddtbl.Dispose();
-                                        ddtbl1.Dispose();
-                                        ddtbl2.Dispose();
-                                        ddtbl3.Dispose();
-                                        ddtbl4.Dispose();
-                                        ddtbl5.Dispose();
-                                        ccdtbl11mgc1.Dispose();
-                                    }
-                                }
-
-                                if (Settings.POSPrintInvoice == 1)
-                                {
-                                    try
-                                    {
-                                        drep_InvMain.CreateDocument();
-                                        drep_InvMain.PrintingSystem.ShowMarginsWarning = false;
-                                        drep_InvMain.PrinterName = Settings.ReceiptPrinterName;
-                                        GeneralFunctions.PrintReport(drep_InvMain);
-                                    }
-                                    catch
-                                    {
-                                    }
-                                    finally
-                                    {
-                                        drep_InvMain.Dispose();
-                                        drep_InvHeader1.Dispose();
-                                        drep_InvHeader2.Dispose();
-                                        drep_InvLine.Dispose();
-                                        drep_InvSubtotal.Dispose();
-                                        drep_InvTax.Dispose();
-                                        drep_InvTendering.Dispose();
-                                        drep_InvHA.Dispose();
-                                        drep_InvGC.Dispose();
-                                        drep_InvCoupon.Dispose();
-                                        ddtbl.Dispose();
-                                        ddtbl1.Dispose();
-                                        ddtbl2.Dispose();
-                                        ddtbl3.Dispose();
-                                        ddtbl4.Dispose();
-                                        ddtbl5.Dispose();
-                                    }
-                                }
-                            }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-                            if (blHouseAccountPayment)
-                            {
-                                DataTable ddtbl = new DataTable();
-                                PosDataObject.POS dobjPOS1 = new PosDataObject.POS();
-                                dobjPOS1.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                                ddtbl = dobjPOS1.FetchInvoiceHeader(intINV, Settings.StoreCode);
-
-                                dlogo = new DataTable();
-                                objPOS1.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                                dlogo = objPOS1.FetchStoreLogo();
-                                boolnulllogo = false;
-                                foreach (DataRow drl1 in ddtbl.Rows)
-                                {
-                                    foreach (DataRow drl2 in dlogo.Rows)
-                                    {
-                                        if (drl2["logo"] == null) boolnulllogo = true;
-                                        drl1["Logo"] = drl2["logo"];
-                                    }
-                                }
-
-                                intTranNo = 0;
-                                dblOrderTotal = 0;
-                                dblOrderSubtotal = 0;
-                                dblDiscount = 0;
-                                dblCoupon = 0;
-                                dblTax = 0;
-                                dblSurcharge = 0;
-                                intCID = 0;
-                                strDiscountReason = "";
-                                dblTax1 = 0;
-                                dblTax2 = 0;
-                                dblTax3 = 0;
-                                strTaxNM1 = "";
-                                strTaxNM2 = "";
-                                strTaxNM3 = "";
-
-                                strservice = "";
-                                intHeaderStatus = 0;
-                                dblRentDeposit = 0;
-                                dblRentReturnDeposit = 0;
-                                dblRepairAmount = 0;
-                                dblRepairAdvanceAmount = 0;
-                                strRepairDeliveryDate = "";
-                                calcrent = "N";
-
-                                dblFees = 0;
-                                dblFeesTax = 0;
-
-                                dblFeesCoupon = 0;
-                                dblFeesCouponTax = 0;
-
-                                strDTaxNM = "";
-                                dblDTax = 0;
-
-
-                                foreach (DataRow dr in ddtbl.Rows)
-                                {
-                                    intTranNo = GeneralFunctions.fnInt32(dr["TranNo"].ToString());
-                                    intCID = GeneralFunctions.fnInt32(dr["CID"].ToString());
-                                    dblOrderTotal = GeneralFunctions.fnDouble(dr["TotalSale"].ToString());
-                                    dblDiscount = GeneralFunctions.fnDouble(dr["Discount"].ToString());
-                                    dblCoupon = GeneralFunctions.fnDouble(dr["Coupon"].ToString());
-                                    dblTax = GeneralFunctions.fnDouble(dr["Tax"].ToString());
-                                    dblTax1 = GeneralFunctions.fnDouble(dr["Tax1"].ToString());
-                                    dblTax2 = GeneralFunctions.fnDouble(dr["Tax2"].ToString());
-                                    dblTax3 = GeneralFunctions.fnDouble(dr["Tax3"].ToString());
-                                    strTaxNM1 = dr["TaxNM1"].ToString();
-                                    strTaxNM2 = dr["TaxNM2"].ToString();
-                                    strTaxNM3 = dr["TaxNM3"].ToString();
-                                    strDiscountReason = dr["DiscountReason"].ToString();
-                                    dblFees = GeneralFunctions.fnDouble(dr["Fees"].ToString());
-                                    dblFeesTax = GeneralFunctions.fnDouble(dr["FeesTax"].ToString());
-
-                                    dblFeesCoupon = GeneralFunctions.fnDouble(dr["FeesCoupon"].ToString());
-                                    dblFeesCouponTax = GeneralFunctions.fnDouble(dr["FeesCouponTax"].ToString());
-
-                                    strservice = dr["ServiceType"].ToString();
-                                    intHeaderStatus = GeneralFunctions.fnInt32(dr["Status"].ToString());
-                                    dblRentDeposit = GeneralFunctions.fnDouble(dr["RentDeposit"].ToString());
-                                    dblRepairAmount = GeneralFunctions.fnDouble(dr["RepairAmount"].ToString());
-                                    dblRepairAdvanceAmount = GeneralFunctions.fnDouble(dr["RepairAdvanceAmount"].ToString());
-                                    if (dr["RepairDeliveryDate"].ToString() != "") strRepairDeliveryDate = GeneralFunctions.fnDate(dr["RepairDeliveryDate"].ToString()).ToShortDateString();
-                                    calcrent = dr["IsRentCalculated"].ToString();
-
-                                    strDTaxNM = dr["DTaxName"].ToString();
-                                    dblDTax = GeneralFunctions.fnDouble(dr["DTax"].ToString());
-                                }
-
-                                DataTable ddtbl1 = new DataTable();
-                                DataTable ddtbl2 = new DataTable();
-                                DataTable ddtbl3 = new DataTable();
-                                DataTable ddtbl4 = new DataTable();
-                                DataTable ddtbl5 = new DataTable();
-
-                                OfflineRetailV2.Report.Sales.repInvMain ddrep_InvMain = new OfflineRetailV2.Report.Sales.repInvMain();
-                                OfflineRetailV2.Report.Sales.repInvHeader1 ddrep_InvHeader1 = new OfflineRetailV2.Report.Sales.repInvHeader1();
-                                OfflineRetailV2.Report.Sales.repInvHeader2 ddrep_InvHeader2 = new OfflineRetailV2.Report.Sales.repInvHeader2();
-                                OfflineRetailV2.Report.Sales.repInvLine ddrep_InvLine = new OfflineRetailV2.Report.Sales.repInvLine();
-                                OfflineRetailV2.Report.Sales.repInvSubtotal ddrep_InvSubtotal = new OfflineRetailV2.Report.Sales.repInvSubtotal();
-                                OfflineRetailV2.Report.Sales.repInvTax ddrep_InvTax = new OfflineRetailV2.Report.Sales.repInvTax();
-                                OfflineRetailV2.Report.Sales.repPPInvTendering ddrep_InvTendering = new OfflineRetailV2.Report.Sales.repPPInvTendering();
-                                OfflineRetailV2.Report.Sales.repInvGC ddrep_InvGC = new OfflineRetailV2.Report.Sales.repInvGC();
-                                OfflineRetailV2.Report.Sales.repInvMGC ddrep_InvMGC = new OfflineRetailV2.Report.Sales.repInvMGC();
-                                OfflineRetailV2.Report.Sales.repInvCC ddrep_InvCC = new OfflineRetailV2.Report.Sales.repInvCC();
-                                OfflineRetailV2.Report.Sales.repInvCoupon ddrep_InvCoupon = new OfflineRetailV2.Report.Sales.repInvCoupon();
-
-                                OfflineRetailV2.Report.Sales.repInvRentLine ddrep_InvRentLine = new OfflineRetailV2.Report.Sales.repInvRentLine();
-                                OfflineRetailV2.Report.Sales.repInvRentSubTotal ddrep_InvRentSubTotal = new OfflineRetailV2.Report.Sales.repInvRentSubTotal();
-                                OfflineRetailV2.Report.Sales.repInvRentReturnLine ddrep_InvRentReturnLine = new OfflineRetailV2.Report.Sales.repInvRentReturnLine();
-                                OfflineRetailV2.Report.Sales.repInvRentReturnSubTotal ddrep_InvRentReturnSubTotal = new OfflineRetailV2.Report.Sales.repInvRentReturnSubTotal();
-
-
-                                ddrep_InvMain.subrepCC.ReportSource = ddrep_InvCC;
-
-                                ddrep_InvCC.rRef.Visible = false;
-
-                                ddrep_InvCC.rAct.Visible = false;
-                                ddrep_InvCC.rCard.Visible = false;
-                                ddrep_InvCC.rApprCode.Visible = false;
-                                ddrep_InvCC.rTranID.Visible = false;
-                                ddrep_InvCC.rAmt.Visible = false;
-
-                                ddrep_InvCC.rsign1.Visible = true;
-                                ddrep_InvCC.rsign2.Visible = true;
-
-                                ddrep_InvCC.rsign3.Visible = true;
-
-                                ddrep_InvCC.xrTable1.Visible = false;
-
-                                ddrep_InvMain.rReprint.Text = "";
-                                if (Settings.ReceiptFooter == "")
-                                {
-                                    ddrep_InvMain.rReportFooter.HeightF = 1.0f;
-                                    ddrep_InvMain.rReportFooter.LocationF = new System.Drawing.PointF(8, 2);
-                                    ddrep_InvMain.xrBarCode.LocationF = new System.Drawing.PointF(8, 5);
-                                    ddrep_InvMain.rCopy.LocationF = new System.Drawing.PointF(567, 5);
-
-                                    ddrep_InvMain.xrShape1.LocationF = new System.Drawing.PointF(581, 25);
-                                    ddrep_InvMain.xrPageInfo2.LocationF = new System.Drawing.PointF(594, 25);
-                                    ddrep_InvMain.xrPageInfo1.LocationF = new System.Drawing.PointF(681, 25);
-                                    ddrep_InvMain.xrShape2.LocationF = new System.Drawing.PointF(725, 25);
-
-                                    ddrep_InvMain.ReportFooter.Height = 60;
-                                    ddrep_InvMain.rReportFooter.Text = Settings.ReceiptFooter;
-                                }
-                                else
-                                {
-                                    ddrep_InvMain.ReportFooter.Height = 91;
-                                    ddrep_InvMain.rReportFooter.Text = Settings.ReceiptFooter;
-                                }
-
-                                ddrep_InvMain.subrepH1.ReportSource = ddrep_InvHeader1;
-                                ddrep_InvHeader1.Report.DataSource = ddtbl;
-                                ddrep_InvHeader1.rReprint.Text = "";
-                                GeneralFunctions.MakeReportWatermark(ddrep_InvMain);
-                                ddrep_InvHeader1.rReportHeaderCompany.Text = Settings.ReceiptHeader_Company;
-                                ddrep_InvHeader1.rReportHeader.Text = Settings.ReceiptHeader_Address;
-
-                                WO = FetchWorkorderNo(intINV);
-                                if (WO != 0)
-                                {
-                                    ddrep_InvHeader1.rType.Text = Properties.Resources.Work_Order__ + WO.ToString() + "    " + Properties.Resources.Date + " : " + GeneralFunctions.fnDate(FetchWorkorderDate(intINV)).ToString(SystemVariables.DateFormat + " hh:mm:ss tt");
-                                }
-                                else
-                                {
-                                    ddrep_InvHeader1.rType.Text = "";
-                                }
-
-                                if (strservice == "Rent")
-                                {
-                                    if (intHeaderStatus == 15) ddrep_InvHeader1.rType.Text = Properties.Resources.Rent_Issued;
-                                    if (intHeaderStatus == 16) ddrep_InvHeader1.rType.Text = Properties.Resources.Rent_Item_Returned;
-                                }
-
-                                RprParent = 0;
-
-                                if (strservice == "Repair")
-                                {
-                                    if (intHeaderStatus == 17)
-                                    {
-                                        if (strRepairDeliveryDate != "") ddrep_InvHeader1.rType.Text = Properties.Resources.Repair_In + "      " + Properties.Resources.Expected_Delivety_Date__ + " : " + strRepairDeliveryDate;
-                                        else ddrep_InvHeader1.rType.Text = Properties.Resources.Repair_In;
-                                    }
-                                    if (intHeaderStatus == 18)
-                                    {
-                                        ddrep_InvHeader1.rType.Text = Properties.Resources.Repair_Delivered;
-                                        RprParent = FetchRepairParentID(intINV);
-                                    }
-                                }
-                                ddrep_InvHeader1.rOrderNo.Text = intINV.ToString();
-                                if (Settings.PrintLogoInReceipt == "Y")
-                                {
-                                    if (!boolnulllogo) ddrep_InvHeader1.rPic.DataBindings.Add("Image", ddtbl, "Logo");
-                                }
-                                ddrep_InvHeader1.rOrderDate.DataBindings.Add("Text", ddtbl, "TransDate");
-                                if (strservice == "Sales") ddrep_InvHeader1.rTraining.Visible = Settings.PrintTrainingMode == "Y";
-                                ddrep_InvHeader1.rRefundCaption.Visible = dblOrderTotal < 0;
-                                ddrep_InvMain.xrBarCode.Text = intINV.ToString();
-
-                                if (intCID > 0)
-                                {
-                                    ddrep_InvMain.subrepH2.ReportSource = ddrep_InvHeader2;
-                                    ddrep_InvHeader2.Report.DataSource = ddtbl;
-                                    ddrep_InvHeader2.rCustID.DataBindings.Add("Text", ddtbl, "CustID");
-                                    ddrep_InvHeader2.rCustName.DataBindings.Add("Text", ddtbl, "CustName");
-                                    ddrep_InvHeader2.rCompany.DataBindings.Add("Text", ddtbl, "CustCompany");
-                                }
-                                else
-                                {
-                                    ddrep_InvMain.subrepH2.ReportSource = ddrep_InvHeader2;
-                                    ddrep_InvHeader2.Report.DataSource = ddtbl;
-                                    ddrep_InvHeader2.rCustName.Text = "";
-                                    ddrep_InvHeader2.rCustID.Text = "";
-                                    ddrep_InvHeader2.rCompany.Text = "";
-                                    ddrep_InvHeader2.rlCustID.Text = "";
-                                    ddrep_InvHeader2.rlCustName.Text = "";
-                                    ddrep_InvHeader2.rlCompany.Text = "";
-                                }
-
-                                PosDataObject.POS dobjPOS2 = new PosDataObject.POS();
-                                dobjPOS2.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                                if (intHeaderStatus != 18) ddtbl1 = dobjPOS2.FetchInvoiceDetails1(intINV, dblOrderTotal < 0 ? true : false, Settings.TaxInclusive);
-                                else ddtbl1 = dobjPOS2.FetchInvoiceDetails1(RprParent, false, Settings.TaxInclusive);
-                                RearrangeForTaggedItemInInvoice(ddtbl1);
-                                RearrangeForLineDisplay(ddtbl1);
-                                if ((intHeaderStatus == 16) && (calcrent == "Y"))
-                                {
-                                    foreach (DataRow dd in ddtbl1.Rows)
-                                    {
-                                        dd["Qty"] = -GeneralFunctions.fnDouble(dd["Qty"].ToString());
-                                        dd["TotalPrice"] = -GeneralFunctions.fnDouble(dd["TotalPrice"].ToString());
-                                    }
-                                }
-
-                                if (strservice == "Rent")
-                                {
-                                    if (intHeaderStatus == 15) // issue
-                                    {
-                                        ddrep_InvMain.subrepLine.ReportSource = ddrep_InvRentLine;
-                                        ddrep_InvRentLine.DecimalPlace = Settings.DecimalPlace;
-                                        ddrep_InvRentLine.Report.DataSource = dtbl1;
-                                        ddrep_InvRentLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
-                                        ddrep_InvRentLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
-                                        ddrep_InvRentLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
-                                        ddrep_InvRentLine.rDiscTxt.DataBindings.Add("Text", dtbl1, "DiscountText");
-                                        ddrep_InvRentLine.rlPrice.DataBindings.Add("Text", dtbl1, "NormalPrice");
-                                        ddrep_InvRentLine.rlDiscount.DataBindings.Add("Text", dtbl1, "Discount");
-                                        ddrep_InvRentLine.rlSurcharge.DataBindings.Add("Text", dtbl1, "Price");
-                                        ddrep_InvRentLine.rlTotal.DataBindings.Add("Text", dtbl1, "TotalPrice");
-
-                                        if (Settings.ShowFeesInReceipt == "Y")
+                                        foreach (DataRow drl2 in dlogo.Rows)
                                         {
-                                            ddrep_InvRentLine.rFeesTxt.Visible = true;
-                                            ddrep_InvRentLine.rFeesTxt.DataBindings.Add("Text", dtbl1, "FeesText");
-                                        }
-                                        else
-                                        {
-                                            ddrep_InvRentLine.rFeesTxt.Visible = false;
+                                            if (drl2["logo"] == null) boolnulllogo = true;
+                                            drl1["Logo"] = drl2["logo"];
                                         }
                                     }
-                                    if (intHeaderStatus == 16) // return
+
+                                    intTranNo = 0;
+                                    dblOrderTotal = 0;
+                                    dblOrderSubtotal = 0;
+                                    dblDiscount = 0;
+                                    dblCoupon = 0;
+                                    dblTax = 0;
+                                    dblSurcharge = 0;
+                                    intCID = 0;
+                                    strDiscountReason = "";
+                                    dblTax1 = 0;
+                                    dblTax2 = 0;
+                                    dblTax3 = 0;
+                                    strTaxNM1 = "";
+                                    strTaxNM2 = "";
+                                    strTaxNM3 = "";
+
+                                    strservice = "";
+                                    intHeaderStatus = 0;
+                                    dblRentDeposit = 0;
+                                    dblRentReturnDeposit = 0;
+                                    dblRepairAmount = 0;
+                                    dblRepairAdvanceAmount = 0;
+                                    strRepairDeliveryDate = "";
+                                    calcrent = "N";
+
+                                    dblFees = 0;
+                                    dblFeesTax = 0;
+
+                                    dblFeesCoupon = 0;
+                                    dblFeesCouponTax = 0;
+
+                                    strDTaxNM = "";
+                                    dblDTax = 0;
+
+
+                                    foreach (DataRow dr in ddtbl.Rows)
                                     {
-                                        if (calcrent == "N")
+                                        intTranNo = GeneralFunctions.fnInt32(dr["TranNo"].ToString());
+                                        intCID = GeneralFunctions.fnInt32(dr["CID"].ToString());
+                                        dblOrderTotal = GeneralFunctions.fnDouble(dr["TotalSale"].ToString());
+                                        dblDiscount = GeneralFunctions.fnDouble(dr["Discount"].ToString());
+                                        dblCoupon = GeneralFunctions.fnDouble(dr["Coupon"].ToString());
+                                        dblTax = GeneralFunctions.fnDouble(dr["Tax"].ToString());
+                                        dblTax1 = GeneralFunctions.fnDouble(dr["Tax1"].ToString());
+                                        dblTax2 = GeneralFunctions.fnDouble(dr["Tax2"].ToString());
+                                        dblTax3 = GeneralFunctions.fnDouble(dr["Tax3"].ToString());
+                                        strTaxNM1 = dr["TaxNM1"].ToString();
+                                        strTaxNM2 = dr["TaxNM2"].ToString();
+                                        strTaxNM3 = dr["TaxNM3"].ToString();
+                                        strDiscountReason = dr["DiscountReason"].ToString();
+                                        dblFees = GeneralFunctions.fnDouble(dr["Fees"].ToString());
+                                        dblFeesTax = GeneralFunctions.fnDouble(dr["FeesTax"].ToString());
+
+                                        dblFeesCoupon = GeneralFunctions.fnDouble(dr["FeesCoupon"].ToString());
+                                        dblFeesCouponTax = GeneralFunctions.fnDouble(dr["FeesCouponTax"].ToString());
+
+                                        strservice = dr["ServiceType"].ToString();
+                                        intHeaderStatus = GeneralFunctions.fnInt32(dr["Status"].ToString());
+                                        dblRentDeposit = GeneralFunctions.fnDouble(dr["RentDeposit"].ToString());
+                                        dblRepairAmount = GeneralFunctions.fnDouble(dr["RepairAmount"].ToString());
+                                        dblRepairAdvanceAmount = GeneralFunctions.fnDouble(dr["RepairAdvanceAmount"].ToString());
+                                        if (dr["RepairDeliveryDate"].ToString() != "") strRepairDeliveryDate = GeneralFunctions.fnDate(dr["RepairDeliveryDate"].ToString()).ToShortDateString();
+                                        calcrent = dr["IsRentCalculated"].ToString();
+
+                                        strDTaxNM = dr["DTaxName"].ToString();
+                                        dblDTax = GeneralFunctions.fnDouble(dr["DTax"].ToString());
+                                    }
+
+                                    DataTable ddtbl1 = new DataTable();
+                                    DataTable ddtbl2 = new DataTable();
+                                    DataTable ddtbl3 = new DataTable();
+                                    DataTable ddtbl4 = new DataTable();
+                                    DataTable ddtbl5 = new DataTable();
+
+                                    OfflineRetailV2.Report.Sales.repInvMain ddrep_InvMain = new OfflineRetailV2.Report.Sales.repInvMain();
+                                    OfflineRetailV2.Report.Sales.repInvHeader1 ddrep_InvHeader1 = new OfflineRetailV2.Report.Sales.repInvHeader1();
+                                    OfflineRetailV2.Report.Sales.repInvHeader2 ddrep_InvHeader2 = new OfflineRetailV2.Report.Sales.repInvHeader2();
+                                    OfflineRetailV2.Report.Sales.repInvLine ddrep_InvLine = new OfflineRetailV2.Report.Sales.repInvLine();
+                                    OfflineRetailV2.Report.Sales.repInvSubtotal ddrep_InvSubtotal = new OfflineRetailV2.Report.Sales.repInvSubtotal();
+                                    OfflineRetailV2.Report.Sales.repInvTax ddrep_InvTax = new OfflineRetailV2.Report.Sales.repInvTax();
+                                    OfflineRetailV2.Report.Sales.repPPInvTendering ddrep_InvTendering = new OfflineRetailV2.Report.Sales.repPPInvTendering();
+                                    OfflineRetailV2.Report.Sales.repInvGC ddrep_InvGC = new OfflineRetailV2.Report.Sales.repInvGC();
+                                    OfflineRetailV2.Report.Sales.repInvMGC ddrep_InvMGC = new OfflineRetailV2.Report.Sales.repInvMGC();
+                                    OfflineRetailV2.Report.Sales.repInvCC ddrep_InvCC = new OfflineRetailV2.Report.Sales.repInvCC();
+                                    OfflineRetailV2.Report.Sales.repInvCoupon ddrep_InvCoupon = new OfflineRetailV2.Report.Sales.repInvCoupon();
+
+                                    OfflineRetailV2.Report.Sales.repInvRentLine ddrep_InvRentLine = new OfflineRetailV2.Report.Sales.repInvRentLine();
+                                    OfflineRetailV2.Report.Sales.repInvRentSubTotal ddrep_InvRentSubTotal = new OfflineRetailV2.Report.Sales.repInvRentSubTotal();
+                                    OfflineRetailV2.Report.Sales.repInvRentReturnLine ddrep_InvRentReturnLine = new OfflineRetailV2.Report.Sales.repInvRentReturnLine();
+                                    OfflineRetailV2.Report.Sales.repInvRentReturnSubTotal ddrep_InvRentReturnSubTotal = new OfflineRetailV2.Report.Sales.repInvRentReturnSubTotal();
+
+
+                                    ddrep_InvMain.subrepCC.ReportSource = ddrep_InvCC;
+
+                                    ddrep_InvCC.rRef.Visible = false;
+
+                                    ddrep_InvCC.rAct.Visible = false;
+                                    ddrep_InvCC.rCard.Visible = false;
+                                    ddrep_InvCC.rApprCode.Visible = false;
+                                    ddrep_InvCC.rTranID.Visible = false;
+                                    ddrep_InvCC.rAmt.Visible = false;
+
+                                    ddrep_InvCC.rsign1.Visible = true;
+                                    ddrep_InvCC.rsign2.Visible = true;
+
+                                    ddrep_InvCC.rsign3.Visible = true;
+
+                                    ddrep_InvCC.xrTable1.Visible = false;
+
+                                    ddrep_InvMain.rReprint.Text = "";
+                                    if (Settings.ReceiptFooter == "")
+                                    {
+                                        ddrep_InvMain.rReportFooter.HeightF = 1.0f;
+                                        ddrep_InvMain.rReportFooter.LocationF = new System.Drawing.PointF(8, 2);
+                                        ddrep_InvMain.xrBarCode.LocationF = new System.Drawing.PointF(8, 5);
+                                        ddrep_InvMain.rCopy.LocationF = new System.Drawing.PointF(567, 5);
+
+                                        ddrep_InvMain.xrShape1.LocationF = new System.Drawing.PointF(581, 25);
+                                        ddrep_InvMain.xrPageInfo2.LocationF = new System.Drawing.PointF(594, 25);
+                                        ddrep_InvMain.xrPageInfo1.LocationF = new System.Drawing.PointF(681, 25);
+                                        ddrep_InvMain.xrShape2.LocationF = new System.Drawing.PointF(725, 25);
+
+                                        ddrep_InvMain.ReportFooter.Height = 60;
+                                        ddrep_InvMain.rReportFooter.Text = Settings.ReceiptFooter;
+                                    }
+                                    else
+                                    {
+                                        ddrep_InvMain.ReportFooter.Height = 91;
+                                        ddrep_InvMain.rReportFooter.Text = Settings.ReceiptFooter;
+                                    }
+
+                                    ddrep_InvMain.subrepH1.ReportSource = ddrep_InvHeader1;
+                                    ddrep_InvHeader1.Report.DataSource = ddtbl;
+                                    ddrep_InvHeader1.rReprint.Text = "";
+                                    GeneralFunctions.MakeReportWatermark(ddrep_InvMain);
+                                    ddrep_InvHeader1.rReportHeaderCompany.Text = Settings.ReceiptHeader_Company;
+                                    ddrep_InvHeader1.rReportHeader.Text = Settings.ReceiptHeader_Address;
+
+                                    WO = FetchWorkorderNo(intINV);
+                                    if (WO != 0)
+                                    {
+                                        ddrep_InvHeader1.rType.Text = Properties.Resources.Work_Order__ + WO.ToString() + "    " + Properties.Resources.Date + " : " + GeneralFunctions.fnDate(FetchWorkorderDate(intINV)).ToString(SystemVariables.DateFormat + " hh:mm:ss tt");
+                                    }
+                                    else
+                                    {
+                                        ddrep_InvHeader1.rType.Text = "";
+                                    }
+
+                                    if (strservice == "Rent")
+                                    {
+                                        if (intHeaderStatus == 15) ddrep_InvHeader1.rType.Text = Properties.Resources.Rent_Issued;
+                                        if (intHeaderStatus == 16) ddrep_InvHeader1.rType.Text = Properties.Resources.Rent_Item_Returned;
+                                    }
+
+                                    RprParent = 0;
+
+                                    if (strservice == "Repair")
+                                    {
+                                        if (intHeaderStatus == 17)
                                         {
-                                            ddrep_InvMain.subrepLine.ReportSource = ddrep_InvRentReturnLine;
-                                            ddrep_InvRentReturnLine.DecimalPlace = Settings.DecimalPlace;
-                                            ddrep_InvRentReturnLine.Report.DataSource = dtbl1;
-                                            ddrep_InvRentReturnLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
-                                            ddrep_InvRentReturnLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
-                                            ddrep_InvRentReturnLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
-                                            ddrep_InvRentReturnLine.rlAmt.Visible = false;
-                                            ddrep_InvRentReturnLine.xrTableCell2.Visible = false;
+                                            if (strRepairDeliveryDate != "") ddrep_InvHeader1.rType.Text = Properties.Resources.Repair_In + "      " + Properties.Resources.Expected_Delivety_Date__ + " : " + strRepairDeliveryDate;
+                                            else ddrep_InvHeader1.rType.Text = Properties.Resources.Repair_In;
                                         }
-                                        if (calcrent == "Y")
+                                        if (intHeaderStatus == 18)
+                                        {
+                                            ddrep_InvHeader1.rType.Text = Properties.Resources.Repair_Delivered;
+                                            RprParent = FetchRepairParentID(intINV);
+                                        }
+                                    }
+                                    ddrep_InvHeader1.rOrderNo.Text = intINV.ToString();
+                                    if (Settings.PrintLogoInReceipt == "Y")
+                                    {
+                                        if (!boolnulllogo) ddrep_InvHeader1.rPic.DataBindings.Add("Image", ddtbl, "Logo");
+                                    }
+                                    ddrep_InvHeader1.rOrderDate.DataBindings.Add("Text", ddtbl, "TransDate");
+                                    if (strservice == "Sales") ddrep_InvHeader1.rTraining.Visible = Settings.PrintTrainingMode == "Y";
+                                    ddrep_InvHeader1.rRefundCaption.Visible = dblOrderTotal < 0;
+                                    ddrep_InvMain.xrBarCode.Text = intINV.ToString();
+
+                                    if (intCID > 0)
+                                    {
+                                        ddrep_InvMain.subrepH2.ReportSource = ddrep_InvHeader2;
+                                        ddrep_InvHeader2.Report.DataSource = ddtbl;
+                                        ddrep_InvHeader2.rCustID.DataBindings.Add("Text", ddtbl, "CustID");
+                                        ddrep_InvHeader2.rCustName.DataBindings.Add("Text", ddtbl, "CustName");
+                                        ddrep_InvHeader2.rCompany.DataBindings.Add("Text", ddtbl, "CustCompany");
+                                    }
+                                    else
+                                    {
+                                        ddrep_InvMain.subrepH2.ReportSource = ddrep_InvHeader2;
+                                        ddrep_InvHeader2.Report.DataSource = ddtbl;
+                                        ddrep_InvHeader2.rCustName.Text = "";
+                                        ddrep_InvHeader2.rCustID.Text = "";
+                                        ddrep_InvHeader2.rCompany.Text = "";
+                                        ddrep_InvHeader2.rlCustID.Text = "";
+                                        ddrep_InvHeader2.rlCustName.Text = "";
+                                        ddrep_InvHeader2.rlCompany.Text = "";
+                                    }
+
+                                    PosDataObject.POS dobjPOS2 = new PosDataObject.POS();
+                                    dobjPOS2.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                    if (intHeaderStatus != 18) ddtbl1 = dobjPOS2.FetchInvoiceDetails1(intINV, dblOrderTotal < 0 ? true : false, Settings.TaxInclusive);
+                                    else ddtbl1 = dobjPOS2.FetchInvoiceDetails1(RprParent, false, Settings.TaxInclusive);
+                                    RearrangeForTaggedItemInInvoice(ddtbl1);
+                                    RearrangeForLineDisplay(ddtbl1);
+                                    if ((intHeaderStatus == 16) && (calcrent == "Y"))
+                                    {
+                                        foreach (DataRow dd in ddtbl1.Rows)
+                                        {
+                                            dd["Qty"] = -GeneralFunctions.fnDouble(dd["Qty"].ToString());
+                                            dd["TotalPrice"] = -GeneralFunctions.fnDouble(dd["TotalPrice"].ToString());
+                                        }
+                                    }
+
+                                    if (strservice == "Rent")
+                                    {
+                                        if (intHeaderStatus == 15) // issue
                                         {
                                             ddrep_InvMain.subrepLine.ReportSource = ddrep_InvRentLine;
                                             ddrep_InvRentLine.DecimalPlace = Settings.DecimalPlace;
@@ -17042,322 +17318,640 @@ namespace OfflineRetailV2.UserControls.POSSection
                                                 ddrep_InvRentLine.rFeesTxt.Visible = false;
                                             }
                                         }
-                                    }
-                                }
-                                else if (strservice == "Repair")
-                                {
-                                    if (intHeaderStatus == 17) // issue
-                                    {
-                                        ddrep_InvMain.subrepLine.ReportSource = ddrep_InvRentLine;
-                                        ddrep_InvRentLine.DecimalPlace = Settings.DecimalPlace;
-                                        ddrep_InvRentLine.Report.DataSource = dtbl1;
-                                        ddrep_InvRentLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
-                                        ddrep_InvRentLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
-                                        ddrep_InvRentLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
-                                        ddrep_InvRentLine.rDiscTxt.DataBindings.Add("Text", dtbl1, "DiscountText");
-                                        ddrep_InvRentLine.rlPrice.DataBindings.Add("Text", dtbl1, "NormalPrice");
-                                        ddrep_InvRentLine.rlDiscount.DataBindings.Add("Text", dtbl1, "Discount");
-                                        ddrep_InvRentLine.rlSurcharge.DataBindings.Add("Text", dtbl1, "Price");
-                                        ddrep_InvRentLine.rlTotal.DataBindings.Add("Text", dtbl1, "TotalPrice");
-
-                                        if (Settings.ShowFeesInReceipt == "Y")
+                                        if (intHeaderStatus == 16) // return
                                         {
-                                            ddrep_InvRentLine.rFeesTxt.Visible = true;
-                                            ddrep_InvRentLine.rFeesTxt.DataBindings.Add("Text", dtbl1, "FeesText");
-                                        }
-                                        else
-                                        {
-                                            ddrep_InvRentLine.rFeesTxt.Visible = false;
-                                        }
-                                    }
-                                    if (intHeaderStatus == 18) // return
-                                    {
-                                        ddrep_InvMain.subrepLine.ReportSource = ddrep_InvRentReturnLine;
-                                        ddrep_InvRentReturnLine.DecimalPlace = Settings.DecimalPlace;
-                                        ddrep_InvRentReturnLine.Report.DataSource = dtbl1;
-                                        ddrep_InvRentReturnLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
-                                        ddrep_InvRentReturnLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
-                                        ddrep_InvRentReturnLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
-                                        ddrep_InvRentReturnLine.rlAmt.DataBindings.Add("Text", dtbl1, "TotalPrice");
-                                    }
-                                }
-                                else
-                                {
-                                    ddrep_InvMain.subrepLine.ReportSource = ddrep_InvLine;
-                                    ddrep_InvLine.DecimalPlace = Settings.DecimalPlace;
-                                    ddrep_InvLine.Report.DataSource = dtbl1;
-                                    ddrep_InvLine.rlqty.DataBindings.Add("Text", ddtbl1, "Qty");
-                                    ddrep_InvLine.rlSKU.DataBindings.Add("Text", ddtbl1, "SKU");
-                                    ddrep_InvLine.rlIem.DataBindings.Add("Text", ddtbl1, "Description");
-                                    ddrep_InvLine.rDiscTxt.DataBindings.Add("Text", ddtbl1, "DiscountText");
-                                    ddrep_InvLine.rlPrice.DataBindings.Add("Text", ddtbl1, "NormalPrice");
-                                    ddrep_InvLine.rlDiscount.DataBindings.Add("Text", ddtbl1, "Discount");
-                                    ddrep_InvLine.rlSurcharge.DataBindings.Add("Text", ddtbl1, "Price");
-                                    ddrep_InvLine.rlTotal.DataBindings.Add("Text", ddtbl1, "TotalPrice");
-                                    ddrep_InvLine.rManualWeight.DataBindings.Add("Text", ddtbl1, "ExtraValue1");
+                                            if (calcrent == "N")
+                                            {
+                                                ddrep_InvMain.subrepLine.ReportSource = ddrep_InvRentReturnLine;
+                                                ddrep_InvRentReturnLine.DecimalPlace = Settings.DecimalPlace;
+                                                ddrep_InvRentReturnLine.Report.DataSource = dtbl1;
+                                                ddrep_InvRentReturnLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
+                                                ddrep_InvRentReturnLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
+                                                ddrep_InvRentReturnLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
+                                                ddrep_InvRentReturnLine.rlAmt.Visible = false;
+                                                ddrep_InvRentReturnLine.xrTableCell2.Visible = false;
+                                            }
+                                            if (calcrent == "Y")
+                                            {
+                                                ddrep_InvMain.subrepLine.ReportSource = ddrep_InvRentLine;
+                                                ddrep_InvRentLine.DecimalPlace = Settings.DecimalPlace;
+                                                ddrep_InvRentLine.Report.DataSource = dtbl1;
+                                                ddrep_InvRentLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
+                                                ddrep_InvRentLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
+                                                ddrep_InvRentLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
+                                                ddrep_InvRentLine.rDiscTxt.DataBindings.Add("Text", dtbl1, "DiscountText");
+                                                ddrep_InvRentLine.rlPrice.DataBindings.Add("Text", dtbl1, "NormalPrice");
+                                                ddrep_InvRentLine.rlDiscount.DataBindings.Add("Text", dtbl1, "Discount");
+                                                ddrep_InvRentLine.rlSurcharge.DataBindings.Add("Text", dtbl1, "Price");
+                                                ddrep_InvRentLine.rlTotal.DataBindings.Add("Text", dtbl1, "TotalPrice");
 
-                                    if (Settings.ShowFeesInReceipt == "Y")
+                                                if (Settings.ShowFeesInReceipt == "Y")
+                                                {
+                                                    ddrep_InvRentLine.rFeesTxt.Visible = true;
+                                                    ddrep_InvRentLine.rFeesTxt.DataBindings.Add("Text", dtbl1, "FeesText");
+                                                }
+                                                else
+                                                {
+                                                    ddrep_InvRentLine.rFeesTxt.Visible = false;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    else if (strservice == "Repair")
                                     {
-                                        ddrep_InvLine.rFeesTxt.Visible = true;
-                                        ddrep_InvLine.rFeesTxt.DataBindings.Add("Text", ddtbl1, "FeesText");
+                                        if (intHeaderStatus == 17) // issue
+                                        {
+                                            ddrep_InvMain.subrepLine.ReportSource = ddrep_InvRentLine;
+                                            ddrep_InvRentLine.DecimalPlace = Settings.DecimalPlace;
+                                            ddrep_InvRentLine.Report.DataSource = dtbl1;
+                                            ddrep_InvRentLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
+                                            ddrep_InvRentLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
+                                            ddrep_InvRentLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
+                                            ddrep_InvRentLine.rDiscTxt.DataBindings.Add("Text", dtbl1, "DiscountText");
+                                            ddrep_InvRentLine.rlPrice.DataBindings.Add("Text", dtbl1, "NormalPrice");
+                                            ddrep_InvRentLine.rlDiscount.DataBindings.Add("Text", dtbl1, "Discount");
+                                            ddrep_InvRentLine.rlSurcharge.DataBindings.Add("Text", dtbl1, "Price");
+                                            ddrep_InvRentLine.rlTotal.DataBindings.Add("Text", dtbl1, "TotalPrice");
+
+                                            if (Settings.ShowFeesInReceipt == "Y")
+                                            {
+                                                ddrep_InvRentLine.rFeesTxt.Visible = true;
+                                                ddrep_InvRentLine.rFeesTxt.DataBindings.Add("Text", dtbl1, "FeesText");
+                                            }
+                                            else
+                                            {
+                                                ddrep_InvRentLine.rFeesTxt.Visible = false;
+                                            }
+                                        }
+                                        if (intHeaderStatus == 18) // return
+                                        {
+                                            ddrep_InvMain.subrepLine.ReportSource = ddrep_InvRentReturnLine;
+                                            ddrep_InvRentReturnLine.DecimalPlace = Settings.DecimalPlace;
+                                            ddrep_InvRentReturnLine.Report.DataSource = dtbl1;
+                                            ddrep_InvRentReturnLine.rlqty.DataBindings.Add("Text", dtbl1, "Qty");
+                                            ddrep_InvRentReturnLine.rISKU.DataBindings.Add("Text", dtbl1, "SKU");
+                                            ddrep_InvRentReturnLine.rlIem.DataBindings.Add("Text", dtbl1, "Description");
+                                            ddrep_InvRentReturnLine.rlAmt.DataBindings.Add("Text", dtbl1, "TotalPrice");
+                                        }
                                     }
                                     else
                                     {
-                                        ddrep_InvLine.rFeesTxt.Visible = false;
+                                        ddrep_InvMain.subrepLine.ReportSource = ddrep_InvLine;
+                                        ddrep_InvLine.DecimalPlace = Settings.DecimalPlace;
+                                        ddrep_InvLine.Report.DataSource = dtbl1;
+                                        ddrep_InvLine.rlqty.DataBindings.Add("Text", ddtbl1, "Qty");
+                                        ddrep_InvLine.rlSKU.DataBindings.Add("Text", ddtbl1, "SKU");
+                                        ddrep_InvLine.rlIem.DataBindings.Add("Text", ddtbl1, "Description");
+                                        ddrep_InvLine.rDiscTxt.DataBindings.Add("Text", ddtbl1, "DiscountText");
+                                        ddrep_InvLine.rlPrice.DataBindings.Add("Text", ddtbl1, "NormalPrice");
+                                        ddrep_InvLine.rlDiscount.DataBindings.Add("Text", ddtbl1, "Discount");
+                                        ddrep_InvLine.rlSurcharge.DataBindings.Add("Text", ddtbl1, "Price");
+                                        ddrep_InvLine.rlTotal.DataBindings.Add("Text", ddtbl1, "TotalPrice");
+                                        ddrep_InvLine.rManualWeight.DataBindings.Add("Text", ddtbl1, "ExtraValue1");
+
+                                        if (Settings.ShowFeesInReceipt == "Y")
+                                        {
+                                            ddrep_InvLine.rFeesTxt.Visible = true;
+                                            ddrep_InvLine.rFeesTxt.DataBindings.Add("Text", ddtbl1, "FeesText");
+                                        }
+                                        else
+                                        {
+                                            ddrep_InvLine.rFeesTxt.Visible = false;
+                                        }
+                                    }
+
+                                    foreach (DataRow dr12 in ddtbl1.Rows)
+                                    {
+                                        dblOrderSubtotal = dblOrderSubtotal + GeneralFunctions.fnDouble(dr12["TotalPrice"].ToString()) + GeneralFunctions.fnDouble(dr12["Discount"].ToString());
+                                    }
+
+                                    //dblOrderSubtotal = Settings.TaxInclusive == "N" ? dblOrderSubtotal : dblOrderSubtotal - dblTax;
+
+                                    if (strservice == "Rent")
+                                    {
+                                        if (intHeaderStatus == 15) // issue
+                                        {
+                                            ddrep_InvMain.subrepSubtotal.ReportSource = ddrep_InvRentSubTotal;
+                                            ddrep_InvRentSubTotal.DecimalPlace = Settings.DecimalPlace;
+                                            ddrep_InvRentSubTotal.rSubTotal.Text = dblOrderSubtotal.ToString();
+                                            ddrep_InvRentSubTotal.rDeposit.Text = dblRentDeposit.ToString();
+                                            ddrep_InvRentSubTotal.rDiscount.Text = dblDiscount.ToString();
+                                            ddrep_InvRentSubTotal.DR = strDiscountReason;
+                                            ddrep_InvRentSubTotal.rTax.Text = dblTax.ToString();
+                                        }
+
+                                        if (intHeaderStatus == 16) // return
+                                        {
+                                            if (calcrent == "N")
+                                            {
+                                                if (dblOrderTotal != 0)
+                                                {
+                                                    ddrep_InvMain.subrepSubtotal.ReportSource = ddrep_InvRentReturnSubTotal;
+                                                    ddrep_InvRentReturnSubTotal.DecimalPlace = Settings.DecimalPlace;
+                                                    ddrep_InvRentReturnSubTotal.rReturnDeposit.Text = dblOrderTotal.ToString();
+                                                }
+                                            }
+                                            if (calcrent == "Y")
+                                            {
+                                                ddrep_InvMain.subrepSubtotal.ReportSource = ddrep_InvRentReturnSubTotal;
+                                                ddrep_InvRentReturnSubTotal.DecimalPlace = Settings.DecimalPlace;
+                                                ddrep_InvRentReturnSubTotal.rReturnDeposit.Text = (-dblRentDeposit).ToString();
+                                            }
+                                        }
+                                    }
+                                    else if (strservice == "Repair")
+                                    {
+                                        if (intHeaderStatus == 17) // issue
+                                        {
+                                            ddrep_InvMain.subrepSubtotal.ReportSource = ddrep_InvRentSubTotal;
+                                            ddrep_InvRentSubTotal.DecimalPlace = Settings.DecimalPlace;
+                                            ddrep_InvRentSubTotal.rSubTotal.Text = dblOrderSubtotal.ToString();
+                                            ddrep_InvRentSubTotal.rDeposit.Text = dblRentDeposit.ToString();
+                                            ddrep_InvRentSubTotal.rDiscount.Text = dblDiscount.ToString();
+                                            ddrep_InvRentSubTotal.DR = strDiscountReason;
+                                            ddrep_InvRentSubTotal.rw1.Visible = false;
+                                            ddrep_InvRentSubTotal.rw2.Visible = false;
+                                            ddrep_InvRentSubTotal.rTax.Text = dblTax.ToString();
+                                        }
+                                    }
+                                    else
+                                    {
+                                        ddrep_InvMain.subrepSubtotal.ReportSource = ddrep_InvSubtotal;
+                                        ddrep_InvSubtotal.DecimalPlace = Settings.DecimalPlace;
+                                        ddrep_InvSubtotal.rSubTotal.Text = dblOrderSubtotal.ToString();
+                                        ddrep_InvSubtotal.rDiscount.Text = dblDiscount.ToString();
+                                        ddrep_InvSubtotal.DR = strDiscountReason;
+                                        ddrep_InvSubtotal.rTax.Text = dblTax.ToString();
+                                    }
+
+                                    if (dblTax != 0)
+                                    {
+                                        ddtbl2.Columns.Add("Name", System.Type.GetType("System.String"));
+                                        ddtbl2.Columns.Add("Amount", System.Type.GetType("System.String"));
+
+                                        if (dblTax1 != 0)
+                                        {
+                                            ddtbl2.Rows.Add(new object[] { strTaxNM1, dblTax1.ToString() });
+                                        }
+
+                                        if (dblTax2 != 0)
+                                        {
+                                            ddtbl2.Rows.Add(new object[] { strTaxNM2, dblTax2.ToString() });
+                                        }
+
+                                        if (dblTax3 != 0)
+                                        {
+                                            ddtbl2.Rows.Add(new object[] { strTaxNM3, dblTax3.ToString() });
+                                        }
+
+                                        if (dblDTax != 0)
+                                        {
+                                            ddtbl2.Rows.Add(new object[] { "Dest. Tax: " + strDTaxNM, dblDTax.ToString() });
+                                        }
+
+                                        ddrep_InvMain.subrepTax.ReportSource = ddrep_InvTax;
+                                        ddrep_InvTax.DecimalPlace = Settings.DecimalPlace;
+
+                                        ddrep_InvTax.Report.DataSource = ddtbl2;
+                                        ddrep_InvTax.rDTax1.DataBindings.Add("Text", ddtbl2, "Name");
+                                        ddrep_InvTax.rDTax2.DataBindings.Add("Text", ddtbl2, "Amount");
+                                    }
+
+                                    PosDataObject.POS dobjPOS23 = new PosDataObject.POS();
+                                    dobjPOS23.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                    if (intHeaderStatus != 18) ddtbl5 = dobjPOS23.FetchInvoiceCoupons(intINV);
+                                    else ddtbl5 = dobjPOS23.FetchInvoiceCoupons(RprParent);
+                                    if (ddtbl5.Rows.Count > 0)
+                                    {
+                                        ddrep_InvMain.subrepCoupon.ReportSource = ddrep_InvCoupon;
+                                        ddrep_InvCoupon.DecimalPlace = Settings.DecimalPlace;
+                                        ddrep_InvCoupon.Report.DataSource = dtbl5;
+                                        ddrep_InvCoupon.rAmt.Text = dblCoupon.ToString();
+                                        ddrep_InvCoupon.rDTax1.DataBindings.Add("Text", ddtbl5, "Name");
+                                        ddrep_InvCoupon.rDTax2.DataBindings.Add("Text", ddtbl5, "Amount");
+                                    }
+
+                                    PosDataObject.POS dobjPOS4 = new PosDataObject.POS();
+                                    dobjPOS4.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                    ddtbl3 = dobjPOS4.FetchInvoiceTenderForHouseAccount(intTranNo);
+
+                                    dblTenderAmt = 0;
+                                    foreach (DataRow dr1 in ddtbl3.Rows)
+                                    {
+                                        dblTenderAmt = dblTenderAmt + GeneralFunctions.fnDouble(dr1["Amount"].ToString());
+                                    }
+
+                                    ddrep_InvMain.subrepTender.ReportSource = ddrep_InvTendering;
+                                    ddrep_InvTendering.Report.DataSource = ddtbl3;
+                                    ddrep_InvTendering.DecimalPlace = Settings.DecimalPlace;
+
+                                    if (Settings.ShowFeesInReceipt == "Y")
+                                    {
+                                        bool bfdata = false;
+                                        bool bftx = false;
+                                        DataTable dFees = FetchInvFees(intINV);
+                                        if (dblFees + dblFeesCoupon != 0)
+                                        {
+                                            if (dFees.Rows.Count == 1) ddrep_InvTendering.lbFees.Text = dFees.Rows[0]["FeesName"].ToString();
+                                            ddrep_InvTendering.rFees.Text = (dblFees + dblFeesCoupon).ToString();
+                                            ddrep_InvTendering.rFees.Visible = true;
+                                            ddrep_InvTendering.lbFees.Visible = true;
+                                        }
+                                        else
+                                        {
+                                            bfdata = true;
+                                        }
+                                        if (dblFeesTax + dblFeesCouponTax != 0)
+                                        {
+                                            if (dFees.Rows.Count == 1) ddrep_InvTendering.lbFeeTx.Text = dFees.Rows[0]["FeesName"].ToString() + " " + "Tax";
+                                            ddrep_InvTendering.rFeeTx.Text = (dblFeesTax + dblFeesCouponTax).ToString();
+                                            ddrep_InvTendering.rFeeTx.Visible = true;
+                                            ddrep_InvTendering.lbFeeTx.Visible = true;
+                                        }
+                                        else
+                                        {
+                                            bftx = true;
+                                        }
+                                        if ((bfdata) && (bftx))
+                                        {
+                                            ddrep_InvTendering.ReportHeader.Visible = false;
+                                        }
+                                    }
+
+                                    if ((intHeaderStatus == 15) && (calcrent == "Y")) ddrep_InvTendering.rTotal.Text = dblRentDeposit.ToString();
+                                    else if ((intHeaderStatus == 15) && (calcrent == "N")) ddrep_InvTendering.rTotal.Text = (dblOrderTotal + dblRentDeposit).ToString();
+                                    else ddrep_InvTendering.rTotal.Text = dblOrderTotal.ToString();
+
+                                    //drep_InvTendering.rTotal.Text = dblOrderTotal.ToString();
+
+                                    ddrep_InvTendering.rTenderName.DataBindings.Add("Text", ddtbl3, "DisplayAs");
+                                    ddrep_InvTendering.rTenderAmt.DataBindings.Add("Text", ddtbl3, "Amount");
+                                    ddrep_InvTendering.rChangeDue.Visible = false;
+                                    ddrep_InvTendering.rChangeDueText.Visible = false;
+                                    if (strservice == "Repair")
+                                    {
+                                        if (intHeaderStatus == 17)
+                                        {
+                                            ddrep_InvTendering.rlbAdvance.Text = Properties.Resources.Advance_Amount;
+                                            ddrep_InvTendering.rAdvance.Text = dblRepairAdvanceAmount.ToString();
+                                            ddrep_InvTendering.rlbDue.Text = Properties.Resources.Balance_Due;
+                                            ddrep_InvTendering.rDue.Text = (dblRepairAmount - dblRepairAdvanceAmount).ToString();
+                                        }
+                                        if (intHeaderStatus == 18)
+                                        {
+                                            ddrep_InvTendering.rlbAdvance.Text = "";
+                                            ddrep_InvTendering.rAdvance.Text = "";
+
+                                        }
+                                    }
+                                    else
+                                    {
+                                        ddrep_InvTendering.rlbAdvance.Text = "";
+                                        ddrep_InvTendering.rAdvance.Text = "";
+                                        ddrep_InvTendering.rlbDue.Text = "";
+                                        ddrep_InvTendering.rDue.Text = "";
+
+                                        ddrep_InvTendering.rtr1.HeightF = 1.0f;
+                                        ddrep_InvTendering.rtr2.HeightF = 1.0f;
+                                        ddrep_InvTendering.rtbl.HeightF = 55.0f;
+                                        ddrep_InvTendering.PageHeader.HeightF = 55.0f;
+                                    }
+
+                                    /*
+                                    EffectiveTotal = 0;
+                                    if ((intHeaderStatus == 15) && (calcrent == "Y")) EffectiveTotal = dblRentDeposit;
+                                    else if ((intHeaderStatus == 15) && (calcrent == "N")) EffectiveTotal = dblOrderTotal + dblRentDeposit;
+                                    else EffectiveTotal = dblOrderTotal;
+
+                                    if (dblTenderAmt != EffectiveTotal)
+                                    {
+                                        drep_InvTendering.ChangeDue = true;
+                                        drep_InvTendering.ReportFooter.Visibility = Visibility.Visible;
+                                        drep_InvTendering.rChangeDueText.Text = "Change";
+                                        drep_InvTendering.rChangeDue.Text = Convert.ToString(dblTenderAmt - EffectiveTotal);
+                                    }
+                                    else
+                                    {
+                                        drep_InvTendering.ChangeDue = false;
+                                        drep_InvTendering.ReportFooter.Visibility=Visibility.Collapsed;
+                                    }
+
+                                    if (Settings.POSShowGiftCertBalance == "Y")
+                                    {
+                                        PosDataObject.POS dobjPOS5 = new PosDataObject.POS();
+                                        dobjPOS5.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                        dtbl4 = dobjPOS5.ActiveGiftCert(intINV, Settings.CentralExportImport, Settings.StoreCode);
+                                        if (dtbl4.Rows.Count > 0)
+                                        {
+                                            drep_InvMain.subrepGC.ReportSource = drep_InvGC;
+                                            drep_InvGC.Report.DataSource = ddtbl4;
+                                            drep_InvGC.DecimalPlace = Settings.DecimalPlace;
+                                            drep_InvGC.rGCHeader.Text = "Gift Cert. with balance as on : " + DateTime.Today.Date.ToShortDateString();
+                                            drep_InvGC.rGCName.DataBindings.Add("Text", ddtbl4, "GC");
+                                            drep_InvGC.rGCAmt.DataBindings.Add("Text", ddtbl4, "GCAMT");
+                                        }
+                                    }
+
+
+                                    prmmgc = 0;
+                                    PosDataObject.POS obcc01mgc1 = new PosDataObject.POS();
+                                    obcc01mgc1.Connection = SystemVariables.Conn;
+                                    prmmgc = obcc01mgc1.GetTranIDFromInvoiceID(intINV);
+                                    DataTable ccdtbl11mgc1 = new DataTable();
+                                    PosDataObject.POS obcc11mgc1 = new PosDataObject.POS();
+                                    obcc11mgc1.Connection = SystemVariables.Conn;
+                                    ccdtbl11mgc1 = obcc11mgc1.FetchMercuryGiftCardData(prmmgc);
+
+                                    if (ccdtbl11mgc1.Rows.Count > 0)
+                                    {
+                                        drep_InvMain.subrepMGC.ReportSource = drep_InvMGC;
+                                        drep_InvMGC.Report.DataSource = ccdtbl11mgc1;
+                                        drep_InvMGC.DecimalPlace = Settings.DecimalPlace;
+                                        drep_InvMGC.rGCName.DataBindings.Add("Text", ccdtbl11mgc1, "RefCardAct");
+                                        drep_InvMGC.rGCAmt.DataBindings.Add("Text", ccdtbl11mgc1, "RefCardBalance");
+                                    }
+                                    */
+
+                                    if (Settings.POSPrintInvoice == 0)
+                                    {
+
+                                        //frmPreviewControl1 frm_PreviewControl = new frmPreviewControl1();
+                                        try
+                                        {
+                                            if (Settings.ReportPrinterName != "") ddrep_InvMain.PrinterName = Settings.ReportPrinterName;
+                                            ddrep_InvMain.CreateDocument();
+                                            ddrep_InvMain.PrintingSystem.ShowMarginsWarning = false;
+                                            ddrep_InvMain.PrintingSystem.ShowPrintStatusDialog = false;
+
+                                            //ddrep_InvMain.ShowPreviewDialog();
+
+                                            DocumentPreviewWindow window = new DocumentPreviewWindow() { WindowState = WindowState.Maximized };
+                                            window.PreviewControl.DocumentSource = ddrep_InvMain;
+                                            window.ShowDialog();
+
+                                        }
+                                        finally
+                                        {
+
+                                            ddrep_InvHeader1.Dispose();
+                                            ddrep_InvHeader2.Dispose();
+                                            ddrep_InvLine.Dispose();
+                                            ddrep_InvSubtotal.Dispose();
+                                            ddrep_InvTax.Dispose();
+                                            ddrep_InvTendering.Dispose();
+                                            ddrep_InvGC.Dispose();
+                                            ddrep_InvCoupon.Dispose();
+                                            ddrep_InvMain.Dispose();
+
+                                            ddtbl.Dispose();
+                                            ddtbl1.Dispose();
+                                            ddtbl2.Dispose();
+                                            ddtbl3.Dispose();
+                                            ddtbl4.Dispose();
+                                            ddtbl5.Dispose();
+                                        }
+                                    }
+
+                                    if (Settings.POSPrintInvoice == 1)
+                                    {
+                                        try
+                                        {
+                                            ddrep_InvMain.CreateDocument();
+                                            ddrep_InvMain.PrintingSystem.ShowMarginsWarning = false;
+                                            ddrep_InvMain.PrinterName = Settings.ReceiptPrinterName;
+                                            GeneralFunctions.PrintReport(ddrep_InvMain);
+                                        }
+                                        catch
+                                        {
+                                        }
+                                        finally
+                                        {
+                                            ddrep_InvMain.Dispose();
+                                            ddrep_InvHeader1.Dispose();
+                                            ddrep_InvHeader2.Dispose();
+                                            ddrep_InvLine.Dispose();
+                                            ddrep_InvSubtotal.Dispose();
+                                            ddrep_InvTax.Dispose();
+                                            ddrep_InvTendering.Dispose();
+                                            ddrep_InvGC.Dispose();
+                                            ddrep_InvCoupon.Dispose();
+                                            ddtbl.Dispose();
+                                            ddtbl1.Dispose();
+                                            ddtbl2.Dispose();
+                                            ddtbl3.Dispose();
+                                            ddtbl4.Dispose();
+                                            ddtbl5.Dispose();
+                                        }
                                     }
                                 }
 
-                                foreach (DataRow dr12 in ddtbl1.Rows)
+                            }
+                            else // Preprinted format
+                            {
+                                bool printlayaway = false;
+                                if ((blLayaway) || (blNewLayaway) || (blLayawayRefund)) printlayaway = true;
+                                if (printlayaway)
                                 {
-                                    dblOrderSubtotal = dblOrderSubtotal + GeneralFunctions.fnDouble(dr12["TotalPrice"].ToString()) + GeneralFunctions.fnDouble(dr12["Discount"].ToString());
+                                    ExecuteCustomerReport();
+                                    return;
+                                }
+                                DataTable dtbl = new DataTable();
+                                PosDataObject.POS objPOS1 = new PosDataObject.POS();
+                                objPOS1.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                dtbl = objPOS1.FetchInvoiceHeader(intINV, Settings.StoreCode);
+
+                                DataTable dlogo = new DataTable();
+                                objPOS1.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                dlogo = objPOS1.FetchStoreLogo();
+                                bool boolnulllogo = false;
+                                foreach (DataRow drl1 in dtbl.Rows)
+                                {
+                                    foreach (DataRow drl2 in dlogo.Rows)
+                                    {
+                                        if (drl2["logo"] == null) boolnulllogo = true;
+                                        drl1["Logo"] = drl2["logo"];
+                                    }
+                                }
+
+                                int intTranNo = 0;
+                                double dblOrderTotal = 0;
+                                double dblOrderSubtotal = 0;
+                                double dblDiscount = 0;
+                                double dblCoupon = 0;
+                                double dblTax = 0;
+                                int intCID = 0;
+                                string strCInfo = "";
+                                string strDiscountReason = "";
+                                double dblTax1 = 0;
+                                double dblTax2 = 0;
+                                double dblTax3 = 0;
+                                string strTaxNM1 = "";
+                                string strTaxNM2 = "";
+                                string strTaxNM3 = "";
+                                string strservice = "";
+                                int intHeaderStatus = 0;
+                                double dblRentDeposit = 0;
+                                double dblRepairAmount = 0;
+                                double dblRepairAdvanceAmount = 0;
+                                string strRepairDeliveryDate = "";
+                                string calcrent = "N";
+
+                                foreach (DataRow dr in dtbl.Rows)
+                                {
+                                    intTranNo = GeneralFunctions.fnInt32(dr["TranNo"].ToString());
+                                    intCID = GeneralFunctions.fnInt32(dr["CID"].ToString());
+                                    dblOrderTotal = GeneralFunctions.fnDouble(dr["TotalSale"].ToString());
+                                    dblDiscount = GeneralFunctions.fnDouble(dr["Discount"].ToString());
+                                    dblCoupon = GeneralFunctions.fnDouble(dr["Coupon"].ToString());
+                                    dblTax = GeneralFunctions.fnDouble(dr["Tax"].ToString());
+                                    dblTax1 = GeneralFunctions.fnDouble(dr["Tax1"].ToString());
+                                    dblTax2 = GeneralFunctions.fnDouble(dr["Tax2"].ToString());
+                                    dblTax3 = GeneralFunctions.fnDouble(dr["Tax3"].ToString());
+                                    strTaxNM1 = dr["TaxNM1"].ToString();
+                                    strTaxNM2 = dr["TaxNM2"].ToString();
+                                    strTaxNM3 = dr["TaxNM3"].ToString();
+
+                                    strDiscountReason = dr["DiscountReason"].ToString();
+                                    strservice = dr["ServiceType"].ToString();
+                                    intHeaderStatus = GeneralFunctions.fnInt32(dr["Status"].ToString());
+                                    dblRentDeposit = GeneralFunctions.fnDouble(dr["RentDeposit"].ToString());
+
+                                    dblRepairAmount = GeneralFunctions.fnDouble(dr["RepairAmount"].ToString());
+                                    dblRepairAdvanceAmount = GeneralFunctions.fnDouble(dr["RepairAdvanceAmount"].ToString());
+                                    if (dr["RepairDeliveryDate"].ToString() != "") strRepairDeliveryDate = GeneralFunctions.fnDate(dr["RepairDeliveryDate"].ToString()).ToShortDateString();
+                                    calcrent = dr["IsRentCalculated"].ToString();
+                                    strCInfo = dr["CustDetails"].ToString();
+                                }
+
+                                blCardPayment = IsCardPayment(intTranNo);
+
+                                DataTable dtbl1 = new DataTable();
+                                DataTable dtbl2 = new DataTable();
+                                DataTable dtbl3 = new DataTable();
+                                DataTable dtbl4 = new DataTable();
+                                DataTable dtbl5 = new DataTable();
+
+                                OfflineRetailV2.Report.Sales.PrePrint.repPPInv rep_InvMain = new OfflineRetailV2.Report.Sales.PrePrint.repPPInv();
+                                OfflineRetailV2.Report.Sales.PrePrint.repPPInvHeader rep_InvHeader1 = new OfflineRetailV2.Report.Sales.PrePrint.repPPInvHeader();
+                                OfflineRetailV2.Report.Sales.PrePrint.repPPInvLine rep_InvLine = new OfflineRetailV2.Report.Sales.PrePrint.repPPInvLine();
+                                OfflineRetailV2.Report.Sales.PrePrint.repPPInvSubtotal rep_InvSubtotal = new OfflineRetailV2.Report.Sales.PrePrint.repPPInvSubtotal();
+                                OfflineRetailV2.Report.Sales.PrePrint.repPPInvTax rep_InvTax = new OfflineRetailV2.Report.Sales.PrePrint.repPPInvTax();
+                                OfflineRetailV2.Report.Sales.PrePrint.repPPInvTendering rep_InvTendering = new OfflineRetailV2.Report.Sales.PrePrint.repPPInvTendering();
+
+                                OfflineRetailV2.Report.Sales.PrePrint.repPPLayLine rep_PPLayLine = new OfflineRetailV2.Report.Sales.PrePrint.repPPLayLine();
+
+                                GeneralFunctions.MakeReportWatermark(rep_InvMain);
+                                rep_InvMain.rReportHeader.Text = Settings.MainReceiptHeader;
+                                if (Settings.DemoVersion == "Y") rep_InvHeader1.rDemo.Visible = true;
+                                else rep_InvHeader1.rDemo.Visible = false;
+
+                                rep_InvMain.subrepH.ReportSource = rep_InvHeader1;
+                                rep_InvHeader1.Report.DataSource = dtbl;
+
+                                rep_InvHeader1.rOrder.Text = intINV.ToString();
+                                rep_InvHeader1.rDate.DataBindings.Add("Text", dtbl, "TransDate");
+                                rep_InvHeader1.rTime.DataBindings.Add("Text", dtbl, "TransDate");
+
+                                if (intCID > 0)
+                                {
+                                    rep_InvHeader1.rCustomer.DataBindings.Add("Text", dtbl, "CustID");
+                                    rep_InvHeader1.rCustDetails.DataBindings.Add("Text", dtbl, "CustDetails");
+                                }
+                                else
+                                {
+                                    rep_InvHeader1.rCustomer.Visible = false;
+                                    rep_InvHeader1.rCustDetails.Visible = false;
+                                }
+
+                                rep_InvHeader1.rClerk.DataBindings.Add("Text", dtbl, "EmpID");
+                                rep_InvHeader1.rStore.DataBindings.Add("Text", dtbl, "StoreID");
+                                rep_InvHeader1.rRegister.DataBindings.Add("Text", dtbl, "RegisterID");
+
+                                PosDataObject.POS objPOS2 = new PosDataObject.POS();
+                                objPOS2.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                dtbl1 = objPOS2.FetchInvoiceDetails1(intINV, dblOrderTotal < 0 ? true : false, Settings.TaxInclusive);
+                                RearrangeForTaggedItemInInvoice(dtbl1);
+
+                                rep_InvMain.subrepL.ReportSource = rep_InvLine;
+                                rep_InvLine.DecimalPlace = Settings.DecimalPlace;
+                                rep_InvLine.Report.DataSource = dtbl1;
+                                rep_InvLine.rQty.DataBindings.Add("Text", dtbl1, "Qty");
+                                rep_InvLine.rSKU.DataBindings.Add("Text", dtbl1, "SKU");
+                                rep_InvLine.rItem.DataBindings.Add("Text", dtbl1, "Description");
+                                rep_InvLine.rRate.DataBindings.Add("Text", dtbl1, "Price");
+                                rep_InvLine.rTot.DataBindings.Add("Text", dtbl1, "TotalPrice");
+                                rep_InvLine.rDisc.DataBindings.Add("Text", dtbl1, "DiscountInfo");
+
+                                foreach (DataRow dr12 in dtbl1.Rows)
+                                {
+                                    dblOrderSubtotal = dblOrderSubtotal + GeneralFunctions.fnDouble(dr12["TotalPrice"].ToString()); //+ GeneralFunctions.fnDouble(dr12["Discount"].ToString());
                                 }
 
                                 //dblOrderSubtotal = Settings.TaxInclusive == "N" ? dblOrderSubtotal : dblOrderSubtotal - dblTax;
 
-                                if (strservice == "Rent")
-                                {
-                                    if (intHeaderStatus == 15) // issue
-                                    {
-                                        ddrep_InvMain.subrepSubtotal.ReportSource = ddrep_InvRentSubTotal;
-                                        ddrep_InvRentSubTotal.DecimalPlace = Settings.DecimalPlace;
-                                        ddrep_InvRentSubTotal.rSubTotal.Text = dblOrderSubtotal.ToString();
-                                        ddrep_InvRentSubTotal.rDeposit.Text = dblRentDeposit.ToString();
-                                        ddrep_InvRentSubTotal.rDiscount.Text = dblDiscount.ToString();
-                                        ddrep_InvRentSubTotal.DR = strDiscountReason;
-                                        ddrep_InvRentSubTotal.rTax.Text = dblTax.ToString();
-                                    }
-
-                                    if (intHeaderStatus == 16) // return
-                                    {
-                                        if (calcrent == "N")
-                                        {
-                                            if (dblOrderTotal != 0)
-                                            {
-                                                ddrep_InvMain.subrepSubtotal.ReportSource = ddrep_InvRentReturnSubTotal;
-                                                ddrep_InvRentReturnSubTotal.DecimalPlace = Settings.DecimalPlace;
-                                                ddrep_InvRentReturnSubTotal.rReturnDeposit.Text = dblOrderTotal.ToString();
-                                            }
-                                        }
-                                        if (calcrent == "Y")
-                                        {
-                                            ddrep_InvMain.subrepSubtotal.ReportSource = ddrep_InvRentReturnSubTotal;
-                                            ddrep_InvRentReturnSubTotal.DecimalPlace = Settings.DecimalPlace;
-                                            ddrep_InvRentReturnSubTotal.rReturnDeposit.Text = (-dblRentDeposit).ToString();
-                                        }
-                                    }
-                                }
-                                else if (strservice == "Repair")
-                                {
-                                    if (intHeaderStatus == 17) // issue
-                                    {
-                                        ddrep_InvMain.subrepSubtotal.ReportSource = ddrep_InvRentSubTotal;
-                                        ddrep_InvRentSubTotal.DecimalPlace = Settings.DecimalPlace;
-                                        ddrep_InvRentSubTotal.rSubTotal.Text = dblOrderSubtotal.ToString();
-                                        ddrep_InvRentSubTotal.rDeposit.Text = dblRentDeposit.ToString();
-                                        ddrep_InvRentSubTotal.rDiscount.Text = dblDiscount.ToString();
-                                        ddrep_InvRentSubTotal.DR = strDiscountReason;
-                                        ddrep_InvRentSubTotal.rw1.Visible = false;
-                                        ddrep_InvRentSubTotal.rw2.Visible = false;
-                                        ddrep_InvRentSubTotal.rTax.Text = dblTax.ToString();
-                                    }
-                                }
-                                else
-                                {
-                                    ddrep_InvMain.subrepSubtotal.ReportSource = ddrep_InvSubtotal;
-                                    ddrep_InvSubtotal.DecimalPlace = Settings.DecimalPlace;
-                                    ddrep_InvSubtotal.rSubTotal.Text = dblOrderSubtotal.ToString();
-                                    ddrep_InvSubtotal.rDiscount.Text = dblDiscount.ToString();
-                                    ddrep_InvSubtotal.DR = strDiscountReason;
-                                    ddrep_InvSubtotal.rTax.Text = dblTax.ToString();
-                                }
+                                rep_InvMain.subrepS.ReportSource = rep_InvSubtotal;
+                                rep_InvSubtotal.DecimalPlace = Settings.DecimalPlace;
+                                rep_InvSubtotal.rSubTotal.Text = dblOrderSubtotal.ToString();
 
                                 if (dblTax != 0)
                                 {
-                                    ddtbl2.Columns.Add("Name", System.Type.GetType("System.String"));
-                                    ddtbl2.Columns.Add("Amount", System.Type.GetType("System.String"));
+                                    dtbl2.Columns.Add("Name", System.Type.GetType("System.String"));
+                                    dtbl2.Columns.Add("Amount", System.Type.GetType("System.String"));
 
                                     if (dblTax1 != 0)
                                     {
-                                        ddtbl2.Rows.Add(new object[] { strTaxNM1, dblTax1.ToString() });
+                                        dtbl2.Rows.Add(new object[] { strTaxNM1, dblTax1.ToString() });
                                     }
 
                                     if (dblTax2 != 0)
                                     {
-                                        ddtbl2.Rows.Add(new object[] { strTaxNM2, dblTax2.ToString() });
+                                        dtbl2.Rows.Add(new object[] { strTaxNM2, dblTax2.ToString() });
                                     }
 
                                     if (dblTax3 != 0)
                                     {
-                                        ddtbl2.Rows.Add(new object[] { strTaxNM3, dblTax3.ToString() });
+                                        dtbl2.Rows.Add(new object[] { strTaxNM3, dblTax3.ToString() });
                                     }
 
-                                    if (dblDTax != 0)
-                                    {
-                                        ddtbl2.Rows.Add(new object[] { "Dest. Tax: " + strDTaxNM, dblDTax.ToString() });
-                                    }
+                                    rep_InvMain.subrepX.ReportSource = rep_InvTax;
+                                    rep_InvTax.DecimalPlace = Settings.DecimalPlace;
 
-                                    ddrep_InvMain.subrepTax.ReportSource = ddrep_InvTax;
-                                    ddrep_InvTax.DecimalPlace = Settings.DecimalPlace;
-
-                                    ddrep_InvTax.Report.DataSource = ddtbl2;
-                                    ddrep_InvTax.rDTax1.DataBindings.Add("Text", ddtbl2, "Name");
-                                    ddrep_InvTax.rDTax2.DataBindings.Add("Text", ddtbl2, "Amount");
+                                    rep_InvTax.Report.DataSource = dtbl2;
+                                    rep_InvTax.rDTax1.DataBindings.Add("Text", dtbl2, "Name");
+                                    rep_InvTax.rDTax2.DataBindings.Add("Text", dtbl2, "Amount");
                                 }
 
-                                PosDataObject.POS dobjPOS23 = new PosDataObject.POS();
-                                dobjPOS23.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                                if (intHeaderStatus != 18) ddtbl5 = dobjPOS23.FetchInvoiceCoupons(intINV);
-                                else ddtbl5 = dobjPOS23.FetchInvoiceCoupons(RprParent);
-                                if (ddtbl5.Rows.Count > 0)
-                                {
-                                    ddrep_InvMain.subrepCoupon.ReportSource = ddrep_InvCoupon;
-                                    ddrep_InvCoupon.DecimalPlace = Settings.DecimalPlace;
-                                    ddrep_InvCoupon.Report.DataSource = dtbl5;
-                                    ddrep_InvCoupon.rAmt.Text = dblCoupon.ToString();
-                                    ddrep_InvCoupon.rDTax1.DataBindings.Add("Text", ddtbl5, "Name");
-                                    ddrep_InvCoupon.rDTax2.DataBindings.Add("Text", ddtbl5, "Amount");
-                                }
+                                PosDataObject.POS objPOS4 = new PosDataObject.POS();
+                                objPOS4.Connection = new SqlConnection(SystemVariables.ConnectionString);
+                                dtbl3 = objPOS4.FetchInvoiceTender(intTranNo);
+                                dtbl3 = RearrangeTenderForCashBack(intTranNo, dtbl3);
+                                double dblTenderAmt = 0;
 
-                                PosDataObject.POS dobjPOS4 = new PosDataObject.POS();
-                                dobjPOS4.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                                ddtbl3 = dobjPOS4.FetchInvoiceTenderForHouseAccount(intTranNo);
-
-                                dblTenderAmt = 0;
-                                foreach (DataRow dr1 in ddtbl3.Rows)
+                                foreach (DataRow dr1 in dtbl3.Rows)
                                 {
+                                    if (dr1["DisplayAs"].ToString() == "Debit Card Total") continue;
                                     dblTenderAmt = dblTenderAmt + GeneralFunctions.fnDouble(dr1["Amount"].ToString());
                                 }
 
-                                ddrep_InvMain.subrepTender.ReportSource = ddrep_InvTendering;
-                                ddrep_InvTendering.Report.DataSource = ddtbl3;
-                                ddrep_InvTendering.DecimalPlace = Settings.DecimalPlace;
+                                rep_InvMain.subrepT.ReportSource = rep_InvTendering;
+                                rep_InvTendering.Report.DataSource = dtbl3;
+                                rep_InvTendering.DecimalPlace = Settings.DecimalPlace;
+                                rep_InvTendering.rTotal.Text = dblOrderTotal.ToString();
+                                rep_InvTendering.rTenderName.DataBindings.Add("Text", dtbl3, "DisplayAs");
+                                rep_InvTendering.rTenderAmt.DataBindings.Add("Text", dtbl3, "Amount");
 
-                                if (Settings.ShowFeesInReceipt == "Y")
-                                {
-                                    bool bfdata = false;
-                                    bool bftx = false;
-                                    DataTable dFees = FetchInvFees(intINV);
-                                    if (dblFees + dblFeesCoupon != 0)
-                                    {
-                                        if (dFees.Rows.Count == 1) ddrep_InvTendering.lbFees.Text = dFees.Rows[0]["FeesName"].ToString();
-                                        ddrep_InvTendering.rFees.Text = (dblFees + dblFeesCoupon).ToString();
-                                        ddrep_InvTendering.rFees.Visible = true;
-                                        ddrep_InvTendering.lbFees.Visible = true;
-                                    }
-                                    else
-                                    {
-                                        bfdata = true;
-                                    }
-                                    if (dblFeesTax + dblFeesCouponTax != 0)
-                                    {
-                                        if (dFees.Rows.Count == 1) ddrep_InvTendering.lbFeeTx.Text = dFees.Rows[0]["FeesName"].ToString() + " " + "Tax";
-                                        ddrep_InvTendering.rFeeTx.Text = (dblFeesTax + dblFeesCouponTax).ToString();
-                                        ddrep_InvTendering.rFeeTx.Visible = true;
-                                        ddrep_InvTendering.lbFeeTx.Visible = true;
-                                    }
-                                    else
-                                    {
-                                        bftx = true;
-                                    }
-                                    if ((bfdata) && (bftx))
-                                    {
-                                        ddrep_InvTendering.ReportHeader.Visible = false;
-                                    }
-                                }
+                                double EffectiveTotal = 0;
 
-                                if ((intHeaderStatus == 15) && (calcrent == "Y")) ddrep_InvTendering.rTotal.Text = dblRentDeposit.ToString();
-                                else if ((intHeaderStatus == 15) && (calcrent == "N")) ddrep_InvTendering.rTotal.Text = (dblOrderTotal + dblRentDeposit).ToString();
-                                else ddrep_InvTendering.rTotal.Text = dblOrderTotal.ToString();
-
-                                //drep_InvTendering.rTotal.Text = dblOrderTotal.ToString();
-
-                                ddrep_InvTendering.rTenderName.DataBindings.Add("Text", ddtbl3, "DisplayAs");
-                                ddrep_InvTendering.rTenderAmt.DataBindings.Add("Text", ddtbl3, "Amount");
-                                ddrep_InvTendering.rChangeDue.Visible = false;
-                                ddrep_InvTendering.rChangeDueText.Visible = false;
-                                if (strservice == "Repair")
-                                {
-                                    if (intHeaderStatus == 17)
-                                    {
-                                        ddrep_InvTendering.rlbAdvance.Text = Properties.Resources.Advance_Amount;
-                                        ddrep_InvTendering.rAdvance.Text = dblRepairAdvanceAmount.ToString();
-                                        ddrep_InvTendering.rlbDue.Text = Properties.Resources.Balance_Due;
-                                        ddrep_InvTendering.rDue.Text = (dblRepairAmount - dblRepairAdvanceAmount).ToString();
-                                    }
-                                    if (intHeaderStatus == 18)
-                                    {
-                                        ddrep_InvTendering.rlbAdvance.Text = "";
-                                        ddrep_InvTendering.rAdvance.Text = "";
-
-                                    }
-                                }
-                                else
-                                {
-                                    ddrep_InvTendering.rlbAdvance.Text = "";
-                                    ddrep_InvTendering.rAdvance.Text = "";
-                                    ddrep_InvTendering.rlbDue.Text = "";
-                                    ddrep_InvTendering.rDue.Text = "";
-
-                                    ddrep_InvTendering.rtr1.HeightF = 1.0f;
-                                    ddrep_InvTendering.rtr2.HeightF = 1.0f;
-                                    ddrep_InvTendering.rtbl.HeightF = 55.0f;
-                                    ddrep_InvTendering.PageHeader.HeightF = 55.0f;
-                                }
-
-                                /*
-                                EffectiveTotal = 0;
-                                if ((intHeaderStatus == 15) && (calcrent == "Y")) EffectiveTotal = dblRentDeposit;
-                                else if ((intHeaderStatus == 15) && (calcrent == "N")) EffectiveTotal = dblOrderTotal + dblRentDeposit;
-                                else EffectiveTotal = dblOrderTotal;
+                                EffectiveTotal = dblOrderTotal;
 
                                 if (dblTenderAmt != EffectiveTotal)
                                 {
-                                    drep_InvTendering.ChangeDue = true;
-                                    drep_InvTendering.ReportFooter.Visibility = Visibility.Visible;
-                                    drep_InvTendering.rChangeDueText.Text = "Change";
-                                    drep_InvTendering.rChangeDue.Text = Convert.ToString(dblTenderAmt - EffectiveTotal);
+
                                 }
                                 else
                                 {
-                                    drep_InvTendering.ChangeDue = false;
-                                    drep_InvTendering.ReportFooter.Visibility=Visibility.Collapsed;
+
                                 }
-
-                                if (Settings.POSShowGiftCertBalance == "Y")
-                                {
-                                    PosDataObject.POS dobjPOS5 = new PosDataObject.POS();
-                                    dobjPOS5.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                                    dtbl4 = dobjPOS5.ActiveGiftCert(intINV, Settings.CentralExportImport, Settings.StoreCode);
-                                    if (dtbl4.Rows.Count > 0)
-                                    {
-                                        drep_InvMain.subrepGC.ReportSource = drep_InvGC;
-                                        drep_InvGC.Report.DataSource = ddtbl4;
-                                        drep_InvGC.DecimalPlace = Settings.DecimalPlace;
-                                        drep_InvGC.rGCHeader.Text = "Gift Cert. with balance as on : " + DateTime.Today.Date.ToShortDateString();
-                                        drep_InvGC.rGCName.DataBindings.Add("Text", ddtbl4, "GC");
-                                        drep_InvGC.rGCAmt.DataBindings.Add("Text", ddtbl4, "GCAMT");
-                                    }
-                                }
-
-
-                                prmmgc = 0;
-                                PosDataObject.POS obcc01mgc1 = new PosDataObject.POS();
-                                obcc01mgc1.Connection = SystemVariables.Conn;
-                                prmmgc = obcc01mgc1.GetTranIDFromInvoiceID(intINV);
-                                DataTable ccdtbl11mgc1 = new DataTable();
-                                PosDataObject.POS obcc11mgc1 = new PosDataObject.POS();
-                                obcc11mgc1.Connection = SystemVariables.Conn;
-                                ccdtbl11mgc1 = obcc11mgc1.FetchMercuryGiftCardData(prmmgc);
-
-                                if (ccdtbl11mgc1.Rows.Count > 0)
-                                {
-                                    drep_InvMain.subrepMGC.ReportSource = drep_InvMGC;
-                                    drep_InvMGC.Report.DataSource = ccdtbl11mgc1;
-                                    drep_InvMGC.DecimalPlace = Settings.DecimalPlace;
-                                    drep_InvMGC.rGCName.DataBindings.Add("Text", ccdtbl11mgc1, "RefCardAct");
-                                    drep_InvMGC.rGCAmt.DataBindings.Add("Text", ccdtbl11mgc1, "RefCardBalance");
-                                }
-                                */
 
                                 if (Settings.POSPrintInvoice == 0)
                                 {
@@ -17365,37 +17959,33 @@ namespace OfflineRetailV2.UserControls.POSSection
                                     //frmPreviewControl1 frm_PreviewControl = new frmPreviewControl1();
                                     try
                                     {
-                                        if (Settings.ReportPrinterName != "") ddrep_InvMain.PrinterName = Settings.ReportPrinterName;
-                                        ddrep_InvMain.CreateDocument();
-                                        ddrep_InvMain.PrintingSystem.ShowMarginsWarning = false;
-                                        ddrep_InvMain.PrintingSystem.ShowPrintStatusDialog = false;
+                                        if (Settings.ReportPrinterName != "") rep_InvMain.PrinterName = Settings.ReportPrinterName;
+                                        rep_InvMain.CreateDocument();
+                                        rep_InvMain.PrintingSystem.ShowMarginsWarning = false;
+                                        rep_InvMain.PrintingSystem.ShowPrintStatusDialog = false;
 
-                                        //ddrep_InvMain.ShowPreviewDialog();
+                                        //rep_InvMain.ShowPreviewDialog();
 
                                         DocumentPreviewWindow window = new DocumentPreviewWindow() { WindowState = WindowState.Maximized };
-                                        window.PreviewControl.DocumentSource = ddrep_InvMain;
+                                        window.PreviewControl.DocumentSource = rep_InvMain;
                                         window.ShowDialog();
 
                                     }
                                     finally
                                     {
+                                        rep_InvMain.Dispose();
+                                        rep_InvHeader1.Dispose();
+                                        rep_InvLine.Dispose();
+                                        rep_InvSubtotal.Dispose();
+                                        rep_InvTax.Dispose();
+                                        rep_InvTendering.Dispose();
 
-                                        ddrep_InvHeader1.Dispose();
-                                        ddrep_InvHeader2.Dispose();
-                                        ddrep_InvLine.Dispose();
-                                        ddrep_InvSubtotal.Dispose();
-                                        ddrep_InvTax.Dispose();
-                                        ddrep_InvTendering.Dispose();
-                                        ddrep_InvGC.Dispose();
-                                        ddrep_InvCoupon.Dispose();
-                                        ddrep_InvMain.Dispose();
-
-                                        ddtbl.Dispose();
-                                        ddtbl1.Dispose();
-                                        ddtbl2.Dispose();
-                                        ddtbl3.Dispose();
-                                        ddtbl4.Dispose();
-                                        ddtbl5.Dispose();
+                                        dtbl.Dispose();
+                                        dtbl1.Dispose();
+                                        dtbl2.Dispose();
+                                        dtbl3.Dispose();
+                                        dtbl4.Dispose();
+                                        dtbl5.Dispose();
                                     }
                                 }
 
@@ -17403,311 +17993,34 @@ namespace OfflineRetailV2.UserControls.POSSection
                                 {
                                     try
                                     {
-                                        ddrep_InvMain.CreateDocument();
-                                        ddrep_InvMain.PrintingSystem.ShowMarginsWarning = false;
-                                        ddrep_InvMain.PrinterName = Settings.ReceiptPrinterName;
-                                        GeneralFunctions.PrintReport(ddrep_InvMain);
+                                        rep_InvMain.CreateDocument();
+                                        rep_InvMain.PrintingSystem.ShowMarginsWarning = false;
+                                        rep_InvMain.PrinterName = Settings.ReceiptPrinterName;
+                                        GeneralFunctions.PrintReport(rep_InvMain);
                                     }
                                     catch
                                     {
                                     }
                                     finally
                                     {
-                                        ddrep_InvMain.Dispose();
-                                        ddrep_InvHeader1.Dispose();
-                                        ddrep_InvHeader2.Dispose();
-                                        ddrep_InvLine.Dispose();
-                                        ddrep_InvSubtotal.Dispose();
-                                        ddrep_InvTax.Dispose();
-                                        ddrep_InvTendering.Dispose();
-                                        ddrep_InvGC.Dispose();
-                                        ddrep_InvCoupon.Dispose();
-                                        ddtbl.Dispose();
-                                        ddtbl1.Dispose();
-                                        ddtbl2.Dispose();
-                                        ddtbl3.Dispose();
-                                        ddtbl4.Dispose();
-                                        ddtbl5.Dispose();
+                                        rep_InvMain.Dispose();
+                                        rep_InvHeader1.Dispose();
+                                        rep_InvLine.Dispose();
+                                        rep_InvSubtotal.Dispose();
+                                        rep_InvTax.Dispose();
+                                        rep_InvTendering.Dispose();
+                                        dtbl.Dispose();
+                                        dtbl1.Dispose();
+                                        dtbl2.Dispose();
+                                        dtbl3.Dispose();
+                                        dtbl4.Dispose();
+                                        dtbl5.Dispose();
                                     }
-                                }
-                            }
-
-                        }
-                        else // Preprinted format
-                        {
-                            bool printlayaway = false;
-                            if ((blLayaway) || (blNewLayaway) || (blLayawayRefund)) printlayaway = true;
-                            if (printlayaway)
-                            {
-                                ExecuteCustomerReport();
-                                return;
-                            }
-                            DataTable dtbl = new DataTable();
-                            PosDataObject.POS objPOS1 = new PosDataObject.POS();
-                            objPOS1.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                            dtbl = objPOS1.FetchInvoiceHeader(intINV, Settings.StoreCode);
-
-                            DataTable dlogo = new DataTable();
-                            objPOS1.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                            dlogo = objPOS1.FetchStoreLogo();
-                            bool boolnulllogo = false;
-                            foreach (DataRow drl1 in dtbl.Rows)
-                            {
-                                foreach (DataRow drl2 in dlogo.Rows)
-                                {
-                                    if (drl2["logo"] == null) boolnulllogo = true;
-                                    drl1["Logo"] = drl2["logo"];
-                                }
-                            }
-
-                            int intTranNo = 0;
-                            double dblOrderTotal = 0;
-                            double dblOrderSubtotal = 0;
-                            double dblDiscount = 0;
-                            double dblCoupon = 0;
-                            double dblTax = 0;
-                            int intCID = 0;
-                            string strCInfo = "";
-                            string strDiscountReason = "";
-                            double dblTax1 = 0;
-                            double dblTax2 = 0;
-                            double dblTax3 = 0;
-                            string strTaxNM1 = "";
-                            string strTaxNM2 = "";
-                            string strTaxNM3 = "";
-                            string strservice = "";
-                            int intHeaderStatus = 0;
-                            double dblRentDeposit = 0;
-                            double dblRepairAmount = 0;
-                            double dblRepairAdvanceAmount = 0;
-                            string strRepairDeliveryDate = "";
-                            string calcrent = "N";
-
-                            foreach (DataRow dr in dtbl.Rows)
-                            {
-                                intTranNo = GeneralFunctions.fnInt32(dr["TranNo"].ToString());
-                                intCID = GeneralFunctions.fnInt32(dr["CID"].ToString());
-                                dblOrderTotal = GeneralFunctions.fnDouble(dr["TotalSale"].ToString());
-                                dblDiscount = GeneralFunctions.fnDouble(dr["Discount"].ToString());
-                                dblCoupon = GeneralFunctions.fnDouble(dr["Coupon"].ToString());
-                                dblTax = GeneralFunctions.fnDouble(dr["Tax"].ToString());
-                                dblTax1 = GeneralFunctions.fnDouble(dr["Tax1"].ToString());
-                                dblTax2 = GeneralFunctions.fnDouble(dr["Tax2"].ToString());
-                                dblTax3 = GeneralFunctions.fnDouble(dr["Tax3"].ToString());
-                                strTaxNM1 = dr["TaxNM1"].ToString();
-                                strTaxNM2 = dr["TaxNM2"].ToString();
-                                strTaxNM3 = dr["TaxNM3"].ToString();
-
-                                strDiscountReason = dr["DiscountReason"].ToString();
-                                strservice = dr["ServiceType"].ToString();
-                                intHeaderStatus = GeneralFunctions.fnInt32(dr["Status"].ToString());
-                                dblRentDeposit = GeneralFunctions.fnDouble(dr["RentDeposit"].ToString());
-
-                                dblRepairAmount = GeneralFunctions.fnDouble(dr["RepairAmount"].ToString());
-                                dblRepairAdvanceAmount = GeneralFunctions.fnDouble(dr["RepairAdvanceAmount"].ToString());
-                                if (dr["RepairDeliveryDate"].ToString() != "") strRepairDeliveryDate = GeneralFunctions.fnDate(dr["RepairDeliveryDate"].ToString()).ToShortDateString();
-                                calcrent = dr["IsRentCalculated"].ToString();
-                                strCInfo = dr["CustDetails"].ToString();
-                            }
-
-                            blCardPayment = IsCardPayment(intTranNo);
-
-                            DataTable dtbl1 = new DataTable();
-                            DataTable dtbl2 = new DataTable();
-                            DataTable dtbl3 = new DataTable();
-                            DataTable dtbl4 = new DataTable();
-                            DataTable dtbl5 = new DataTable();
-
-                            OfflineRetailV2.Report.Sales.PrePrint.repPPInv rep_InvMain = new OfflineRetailV2.Report.Sales.PrePrint.repPPInv();
-                            OfflineRetailV2.Report.Sales.PrePrint.repPPInvHeader rep_InvHeader1 = new OfflineRetailV2.Report.Sales.PrePrint.repPPInvHeader();
-                            OfflineRetailV2.Report.Sales.PrePrint.repPPInvLine rep_InvLine = new OfflineRetailV2.Report.Sales.PrePrint.repPPInvLine();
-                            OfflineRetailV2.Report.Sales.PrePrint.repPPInvSubtotal rep_InvSubtotal = new OfflineRetailV2.Report.Sales.PrePrint.repPPInvSubtotal();
-                            OfflineRetailV2.Report.Sales.PrePrint.repPPInvTax rep_InvTax = new OfflineRetailV2.Report.Sales.PrePrint.repPPInvTax();
-                            OfflineRetailV2.Report.Sales.PrePrint.repPPInvTendering rep_InvTendering = new OfflineRetailV2.Report.Sales.PrePrint.repPPInvTendering();
-
-                            OfflineRetailV2.Report.Sales.PrePrint.repPPLayLine rep_PPLayLine = new OfflineRetailV2.Report.Sales.PrePrint.repPPLayLine();
-
-                            GeneralFunctions.MakeReportWatermark(rep_InvMain);
-                            rep_InvMain.rReportHeader.Text = Settings.MainReceiptHeader;
-                            if (Settings.DemoVersion == "Y") rep_InvHeader1.rDemo.Visible = true;
-                            else rep_InvHeader1.rDemo.Visible = false;
-
-                            rep_InvMain.subrepH.ReportSource = rep_InvHeader1;
-                            rep_InvHeader1.Report.DataSource = dtbl;
-
-                            rep_InvHeader1.rOrder.Text = intINV.ToString();
-                            rep_InvHeader1.rDate.DataBindings.Add("Text", dtbl, "TransDate");
-                            rep_InvHeader1.rTime.DataBindings.Add("Text", dtbl, "TransDate");
-
-                            if (intCID > 0)
-                            {
-                                rep_InvHeader1.rCustomer.DataBindings.Add("Text", dtbl, "CustID");
-                                rep_InvHeader1.rCustDetails.DataBindings.Add("Text", dtbl, "CustDetails");
-                            }
-                            else
-                            {
-                                rep_InvHeader1.rCustomer.Visible = false;
-                                rep_InvHeader1.rCustDetails.Visible = false;
-                            }
-
-                            rep_InvHeader1.rClerk.DataBindings.Add("Text", dtbl, "EmpID");
-                            rep_InvHeader1.rStore.DataBindings.Add("Text", dtbl, "StoreID");
-                            rep_InvHeader1.rRegister.DataBindings.Add("Text", dtbl, "RegisterID");
-
-                            PosDataObject.POS objPOS2 = new PosDataObject.POS();
-                            objPOS2.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                            dtbl1 = objPOS2.FetchInvoiceDetails1(intINV, dblOrderTotal < 0 ? true : false, Settings.TaxInclusive);
-                            RearrangeForTaggedItemInInvoice(dtbl1);
-
-                            rep_InvMain.subrepL.ReportSource = rep_InvLine;
-                            rep_InvLine.DecimalPlace = Settings.DecimalPlace;
-                            rep_InvLine.Report.DataSource = dtbl1;
-                            rep_InvLine.rQty.DataBindings.Add("Text", dtbl1, "Qty");
-                            rep_InvLine.rSKU.DataBindings.Add("Text", dtbl1, "SKU");
-                            rep_InvLine.rItem.DataBindings.Add("Text", dtbl1, "Description");
-                            rep_InvLine.rRate.DataBindings.Add("Text", dtbl1, "Price");
-                            rep_InvLine.rTot.DataBindings.Add("Text", dtbl1, "TotalPrice");
-                            rep_InvLine.rDisc.DataBindings.Add("Text", dtbl1, "DiscountInfo");
-
-                            foreach (DataRow dr12 in dtbl1.Rows)
-                            {
-                                dblOrderSubtotal = dblOrderSubtotal + GeneralFunctions.fnDouble(dr12["TotalPrice"].ToString()); //+ GeneralFunctions.fnDouble(dr12["Discount"].ToString());
-                            }
-
-                            //dblOrderSubtotal = Settings.TaxInclusive == "N" ? dblOrderSubtotal : dblOrderSubtotal - dblTax;
-
-                            rep_InvMain.subrepS.ReportSource = rep_InvSubtotal;
-                            rep_InvSubtotal.DecimalPlace = Settings.DecimalPlace;
-                            rep_InvSubtotal.rSubTotal.Text = dblOrderSubtotal.ToString();
-
-                            if (dblTax != 0)
-                            {
-                                dtbl2.Columns.Add("Name", System.Type.GetType("System.String"));
-                                dtbl2.Columns.Add("Amount", System.Type.GetType("System.String"));
-
-                                if (dblTax1 != 0)
-                                {
-                                    dtbl2.Rows.Add(new object[] { strTaxNM1, dblTax1.ToString() });
-                                }
-
-                                if (dblTax2 != 0)
-                                {
-                                    dtbl2.Rows.Add(new object[] { strTaxNM2, dblTax2.ToString() });
-                                }
-
-                                if (dblTax3 != 0)
-                                {
-                                    dtbl2.Rows.Add(new object[] { strTaxNM3, dblTax3.ToString() });
-                                }
-
-                                rep_InvMain.subrepX.ReportSource = rep_InvTax;
-                                rep_InvTax.DecimalPlace = Settings.DecimalPlace;
-
-                                rep_InvTax.Report.DataSource = dtbl2;
-                                rep_InvTax.rDTax1.DataBindings.Add("Text", dtbl2, "Name");
-                                rep_InvTax.rDTax2.DataBindings.Add("Text", dtbl2, "Amount");
-                            }
-
-                            PosDataObject.POS objPOS4 = new PosDataObject.POS();
-                            objPOS4.Connection = new SqlConnection(SystemVariables.ConnectionString);
-                            dtbl3 = objPOS4.FetchInvoiceTender(intTranNo);
-                            dtbl3 = RearrangeTenderForCashBack(intTranNo, dtbl3);
-                            double dblTenderAmt = 0;
-
-                            foreach (DataRow dr1 in dtbl3.Rows)
-                            {
-                                if (dr1["DisplayAs"].ToString() == "Debit Card Total") continue;
-                                dblTenderAmt = dblTenderAmt + GeneralFunctions.fnDouble(dr1["Amount"].ToString());
-                            }
-
-                            rep_InvMain.subrepT.ReportSource = rep_InvTendering;
-                            rep_InvTendering.Report.DataSource = dtbl3;
-                            rep_InvTendering.DecimalPlace = Settings.DecimalPlace;
-                            rep_InvTendering.rTotal.Text = dblOrderTotal.ToString();
-                            rep_InvTendering.rTenderName.DataBindings.Add("Text", dtbl3, "DisplayAs");
-                            rep_InvTendering.rTenderAmt.DataBindings.Add("Text", dtbl3, "Amount");
-
-                            double EffectiveTotal = 0;
-
-                            EffectiveTotal = dblOrderTotal;
-
-                            if (dblTenderAmt != EffectiveTotal)
-                            {
-
-                            }
-                            else
-                            {
-
-                            }
-
-                            if (Settings.POSPrintInvoice == 0)
-                            {
-
-                                //frmPreviewControl1 frm_PreviewControl = new frmPreviewControl1();
-                                try
-                                {
-                                    if (Settings.ReportPrinterName != "") rep_InvMain.PrinterName = Settings.ReportPrinterName;
-                                    rep_InvMain.CreateDocument();
-                                    rep_InvMain.PrintingSystem.ShowMarginsWarning = false;
-                                    rep_InvMain.PrintingSystem.ShowPrintStatusDialog = false;
-
-                                    //rep_InvMain.ShowPreviewDialog();
-
-                                    DocumentPreviewWindow window = new DocumentPreviewWindow() { WindowState = WindowState.Maximized };
-                                    window.PreviewControl.DocumentSource = rep_InvMain;
-                                    window.ShowDialog();
-
-                                }
-                                finally
-                                {
-                                    rep_InvMain.Dispose();
-                                    rep_InvHeader1.Dispose();
-                                    rep_InvLine.Dispose();
-                                    rep_InvSubtotal.Dispose();
-                                    rep_InvTax.Dispose();
-                                    rep_InvTendering.Dispose();
-
-                                    dtbl.Dispose();
-                                    dtbl1.Dispose();
-                                    dtbl2.Dispose();
-                                    dtbl3.Dispose();
-                                    dtbl4.Dispose();
-                                    dtbl5.Dispose();
-                                }
-                            }
-
-                            if (Settings.POSPrintInvoice == 1)
-                            {
-                                try
-                                {
-                                    rep_InvMain.CreateDocument();
-                                    rep_InvMain.PrintingSystem.ShowMarginsWarning = false;
-                                    rep_InvMain.PrinterName = Settings.ReceiptPrinterName;
-                                    GeneralFunctions.PrintReport(rep_InvMain);
-                                }
-                                catch
-                                {
-                                }
-                                finally
-                                {
-                                    rep_InvMain.Dispose();
-                                    rep_InvHeader1.Dispose();
-                                    rep_InvLine.Dispose();
-                                    rep_InvSubtotal.Dispose();
-                                    rep_InvTax.Dispose();
-                                    rep_InvTendering.Dispose();
-                                    dtbl.Dispose();
-                                    dtbl1.Dispose();
-                                    dtbl2.Dispose();
-                                    dtbl3.Dispose();
-                                    dtbl4.Dispose();
-                                    dtbl5.Dispose();
                                 }
                             }
                         }
                     }
                 }
-            }
             }
             catch (Exception ex)
             {
@@ -19201,6 +19514,8 @@ namespace OfflineRetailV2.UserControls.POSSection
 
         private void btnOKClick()
         {
+            // Custom Invoice Number: check it before any card is charged or anything is saved.
+            if (!ValidateCustomInvoiceNo()) return;
             PrecidiaResponse = -1;
             try
             {
@@ -19349,7 +19664,8 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                 if (CCf)
                 {
-                    if (Settings.POSCardPayment == "Y")
+                    // SumUp (gateway 11) takes the card amount after the sale is saved, so skip the terminal step here.
+                    if ((Settings.POSCardPayment == "Y") && (Settings.PaymentGateway != 11))
                     {
                         if (Settings.PaymentGateway == 1)
                         {
@@ -19846,6 +20162,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                 objpos.OperateStore = Settings.StoreCode;
                 objpos.ParentReturnInvNo = intSelectedReturnInvoiceNo;
+                objpos.CustomeInvoiceNo = customInvoiceNoForSave;   // shown invoice number; empty uses the new ID
                 objpos.BeginTransaction();
 
                 if (objpos.CreateInvoice())
@@ -21816,6 +22133,13 @@ namespace OfflineRetailV2.UserControls.POSSection
                     int nextTradeInvoiceId = GetNextTradeInvoiceId();
                     lbInvoice.Text = Properties.Resources.Invoice__ + "  " + nextTradeInvoiceId.ToString() + "  ";
                 }
+            }
+            else if (IsCustomInvoiceMode())
+            {
+                // Custom Invoice Number is on: show the normal next invoice number, which the cashier can change.
+                lbInvoice.Text = Properties.Resources.Invoice__ + " ";
+                txtCustomInvoiceNo.Text = intMaxInvNo.ToString();
+                txtCustomInvoiceNo.Visibility = Visibility.Visible;
             }
             else
             {
@@ -23813,6 +24137,10 @@ namespace OfflineRetailV2.UserControls.POSSection
                 + " Tendered=" + SafeTenderDiagText(() => numTender != null ? numTender.Text : "")
                 + " Balance=" + SafeTenderDiagText(() => numBalanceDue != null ? numBalanceDue.Text : "")
                 + " Change=" + SafeTenderDiagText(() => numChangeDue != null ? numChangeDue.Text : ""));
+
+            // Custom Invoice Number: check it before any card is charged or anything is saved.
+            if (!ValidateCustomInvoiceNo()) return;
+
             dynamic tempPassData = null;
 
             if (Settings.IsBoardingPassEnabled == 1 && !Settings.IsBoardingPassSkipped)
@@ -24175,7 +24503,8 @@ namespace OfflineRetailV2.UserControls.POSSection
                     if (CCf)
                     {
 
-                        if (Settings.POSCardPayment == "Y")
+                        // SumUp (gateway 11) takes the card amount after the sale is saved, so skip the terminal step here.
+                        if ((Settings.POSCardPayment == "Y") && (Settings.PaymentGateway != 11))
                         {
                             if (Settings.PaymentGateway == 1)
                             {
@@ -25037,8 +25366,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                     objpos.OperateStore = Settings.StoreCode;
 
-
-
+                    objpos.CustomeInvoiceNo = customInvoiceNoForSave;   // shown invoice number; empty uses the new ID
                     WriteTenderDiag("Invoice Create Starting");
                     bool invoiceOk = false;
                     int createdInvId = 0;
@@ -25150,7 +25478,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                         WriteTenderDiag("Invoice Completed InvNo=" + createdInvId);
                         intINV = createdInvId;
                         // 3. NOW save the boarding pass data using the real intINV
-        
+
                         PrintOrderNo = intINV;
                         if (blNewLayaway) intLAYNO = createdLayNo;
                         intLAYTRAN = createdLayTran;
@@ -25159,6 +25487,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                         {
                             PaidInOutTranId = createdLayTran;
                         }
+                        OfferSumUpPost(createdInvId);
 
                         if (!string.IsNullOrWhiteSpace(_pendingLoyaltyRedeemReferenceId))
                             LoyaltyRedeemRefByInvoice[intINV] = _pendingLoyaltyRedeemReferenceId;
@@ -27686,6 +28015,7 @@ namespace OfflineRetailV2.UserControls.POSSection
         TextBlock lbPrecidiaErrorResponse = new TextBlock();
         private void frmPOSTenderDlg_FormClosing(object sender, CancelEventArgs e)
         {
+            CloseCustomInvoiceKeyboard();
             if ((!bCancelClick) && ((grdTender.ItemsSource as DataTable).Rows.Count > 0) && (GeneralFunctions.fnDouble(numTender.Text.Substring(numTender.Text.IndexOf(" ") + 1)) < GeneralFunctions.fnDouble(numTotalsale.Text.Substring(numTotalsale.Text.IndexOf(" ") + 1))))
             {
                 if (new MessageBoxWindow().Show(Properties.Resources.Tendering_is_not_complete__Do_you_want_to_Exit_, Properties.Resources.Tender_Screen_Exit_Confirmation, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
@@ -27857,7 +28187,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                 "1",
                 SystemVariables.CurrentUserID.ToString(),
                 Settings.TerminalName,
-                intMaxInvNo.ToString(),
+                IsCustomInvoiceMode() ? (txtCustomInvoiceNo.Text ?? "").Trim() : intMaxInvNo.ToString(),
                 strServiceType,
                 cval_1,cval_2,cval_3,cval_4,cval_5,cval_6,cval_7,cval_8,
                 numTax.Text,
@@ -29371,7 +29701,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                     (sender as System.Windows.Controls.Button).IsEnabled = true;
                 }
             }
-            
+
         }
 
         private async Task TenderType()

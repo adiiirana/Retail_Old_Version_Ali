@@ -4342,7 +4342,7 @@ namespace PosDataObject
                 Datefilter1 = " and i.RepairNotifiedDate between @DT1 and @DT2 ";
             }
 
-            strSQLComm = " select i.ID as InvoiceNo,i.TotalSale as Amount,c.LastName + ', ' + c.FirstName AS Customer,"
+            strSQLComm = " select " + PosDataObject.POS.ShownInvoiceNo("i") + " as InvoiceNo,i.TotalSale as Amount,c.LastName + ', ' + c.FirstName AS Customer,"
                        + " i.Status as Status,i.RepairAmount,i.RepairAdvanceAmount,i.RepairDueAmount,i.RepairStatus,i.RepairDateIn,"
                        + " i.RepairParentID,isnull(i.RepairItemName,'') as RItem,isnull(i.RepairItemSlNo,'') as RSl, "
                        + " i.CreatedOn as DeliveryDate from trans t left outer join invoice as i "

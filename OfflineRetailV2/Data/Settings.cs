@@ -422,6 +422,7 @@ namespace OfflineRetailV2.Data
         private static int intCatSale;
         private static int intShowPlusButton;
         private static int intSubTotalWithQty;
+        private static int intCustomInvoiceNo;
         private static int intIsWholesaleActive;
         private static int intIsConsignmentActive;
         private static int intIsBoardingPassEnabled;
@@ -2019,6 +2020,12 @@ namespace OfflineRetailV2.Data
         {
             get { return intSubTotalWithQty; }
             set { intSubTotalWithQty = value; }
+        }
+        // General Settings > POS > Custom Invoice Number: 1 = on, 0 = off
+        public static int CustomInvoiceNo
+        {
+            get { return intCustomInvoiceNo; }
+            set { intCustomInvoiceNo = value; }
         }
         public static int IsWholesaleActive
         {
@@ -4125,6 +4132,7 @@ namespace OfflineRetailV2.Data
             strCoin2Name = "";
             intShowPlusButton = 1;
             intSubTotalWithQty = 0;
+            intCustomInvoiceNo = 0;
             intIsBoardingPassEnabled = 0;
             strCoin3Name = "";
             strCoin4Name = "";
@@ -4489,6 +4497,14 @@ namespace OfflineRetailV2.Data
                     catch
                     {
                         intSubTotalWithQty = 0;
+                    }
+                    try
+                    {
+                        intCustomInvoiceNo = GeneralFunctions.fnInt32(objSQLReader["CustomInvoiceNo"].ToString());
+                    }
+                    catch
+                    {
+                        intCustomInvoiceNo = 0;   // column not created yet (DB script 139.0sql1.sql)
                     }
                     intIsWholesaleActive = GeneralFunctions.fnInt32(objSQLReader["IsWholesaleActive"].ToString());
                     try
@@ -5780,7 +5796,7 @@ namespace OfflineRetailV2.Data
             dtbl.Rows.Add(new object[] { "Administrator", "Printer Templates", 11, "Y" });
             dtbl.Rows.Add(new object[] { "Administrator", "Printer Template Mapping", 12, "Y" });
             dtbl.Rows.Add(new object[] { "Administrator", "Check New Version", 13, "Y" });
-           
+
 
             dtbl.Rows.Add(new object[] { "Discounts", "Discounts", 1, "Y" });
             dtbl.Rows.Add(new object[] { "Discounts", "Buy 'n Get Free", 2, "Y" });
@@ -5943,6 +5959,68 @@ namespace OfflineRetailV2.Data
                 return;
             }
         }
+
+        #region SumUp
+
+        public static string SumUpIsActive { get; set; } = "N";
+        public static string SumUpApiKey { get; set; } = "";
+        public static string SumUpMerchantCode { get; set; } = "";
+        public static string SumUpAffiliateKey { get; set; } = "";
+        public static string SumUpAppId { get; set; } = "";
+        public static string SumUpCurrency { get; set; } = "GBP";
+        public static string SumUpReaderId { get; set; } = "";
+        public static string SumUpReaderName { get; set; } = "";
+        public static string SumUpUseCardForm { get; set; } = "Y";
+        public static string SumUpUseSoloReader { get; set; } = "Y";
+        public static string SumUpPairingCode { get; set; } = "";
+
+        public static void LoadSumUpSettings()
+        {
+            SumUpIsActive = "N";
+            SumUpApiKey = "";
+            SumUpMerchantCode = "";
+            SumUpAffiliateKey = "";
+            SumUpAppId = "";
+            SumUpCurrency = "GBP";
+            SumUpReaderId = "";
+            SumUpReaderName = "";
+            SumUpUseCardForm = "Y";
+            SumUpUseSoloReader = "Y";
+            SumUpPairingCode = "";
+
+            using (SqlConnection conn = new SqlConnection(SystemVariables.ConnectionString))
+            using (SqlCommand cmd = new SqlCommand(" select top 1 * from SumUpInfo where UserID=@UserID ", conn))
+            {
+                try
+                {
+                    conn.Open();
+                    cmd.Parameters.AddWithValue("@UserID", SystemVariables.CurrentUserID);
+                    using (SqlDataReader rdr = cmd.ExecuteReader())
+                    {
+                        if (rdr.Read())
+                        {
+                            SumUpIsActive = rdr["IsActive"].ToString();
+                            SumUpApiKey = rdr["ApiKey"].ToString();
+                            SumUpMerchantCode = rdr["MerchantCode"].ToString();
+                            SumUpAffiliateKey = rdr["AffiliateKey"].ToString();
+                            SumUpAppId = rdr["AppId"].ToString();
+                            SumUpCurrency = rdr["Currency"].ToString();
+                            SumUpReaderId = rdr["ReaderId"].ToString();
+                            SumUpReaderName = rdr["ReaderName"].ToString();
+                            SumUpUseCardForm = rdr["UseCardForm"].ToString();
+                            SumUpUseSoloReader = rdr["UseSoloReader"].ToString();
+                            SumUpPairingCode = rdr["PairingCode"].ToString();
+                        }
+                    }
+                }
+                catch (SqlException)
+                {
+                    // SumUpInfo table is created by DB scripts 128-134.
+                }
+            }
+        }
+
+        #endregion
 
         public static void LoadXEROSettings()
         {

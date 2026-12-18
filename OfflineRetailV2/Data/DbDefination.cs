@@ -10,7 +10,7 @@ namespace OfflineRetailV2.Data
     {
         public static ArrayList arlLanguageTables = new ArrayList();
         public static ArrayList arlTables = new ArrayList();
-        public static string strDbVersion = "137.000"; // DB Version
+        public static string strDbVersion = "140.000"; // DB Version
 
         // add script files
 
@@ -520,6 +520,15 @@ namespace OfflineRetailV2.Data
 
             // RetailSpace / ConsignorLedger / ConsignorSpaceRental: cloud sync columns
             if (currver <= 137) arlTables.Add("137.0sql1.sql");
+
+            // SumUp integration: SumUpInfo / SumUpPayment tables and columns in one script (same as 128-134 and 136)
+            if (currver <= 138) arlTables.Add("138.0sql1.sql");
+
+            // Setup.CustomInvoiceNo - custom invoice number on/off (General Settings > POS)
+            if (currver <= 139) arlTables.Add("139.0sql1.sql");
+
+            // Invoice.CustomeInvoiceNo - shown invoice number (ID stays the primary key)
+            if (currver <= 140) arlTables.Add("140.0sql1.sql");
 
         }
 

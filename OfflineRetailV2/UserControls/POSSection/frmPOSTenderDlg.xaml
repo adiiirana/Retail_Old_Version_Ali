@@ -325,7 +325,18 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Invoice 11" FontFamily="{StaticResource OSSemiBold}" FontSize="12" x:Name="lbInvoice" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Invoice 11" FontFamily="{StaticResource OSSemiBold}" FontSize="12" x:Name="lbInvoice" VerticalAlignment="Center"/>
+                            <!-- Custom Invoice Number (General Settings > POS): letters and digits, up to 7 characters -->
+                            <dxe:TextEdit x:Name="txtCustomInvoiceNo" Visibility="Collapsed" Width="140" Height="24" Margin="4,0,0,0"
+                                          MaxLength="50"
+                                          FontFamily="{StaticResource OSSemiBold}" FontSize="12" VerticalAlignment="Center"
+                                          GotFocus="CustomInvoiceNo_GotFocus" LostFocus="CustomInvoiceNo_LostFocus"
+                                          PreviewMouseLeftButtonDown="CustomInvoiceNo_PreviewMouseLeftButtonDown"
+                                          PreviewTextInput="CustomInvoiceNo_PreviewTextInput"
+                                          EditValueChanged="CustomInvoiceNo_EditValueChanged"
+                                          ToolTip="Invoice number: letters and digits, up to 50 characters, not already used"/>
+                        </StackPanel>
                         <TextBlock Grid.Row="0" Grid.Column="3" Text="5:48 PM" FontFamily="{StaticResource OSBold}" FontSize="12" x:Name="lbTime" VerticalAlignment="Center"/>
                         <TextBlock Grid.Row="0" Grid.Column="2" Text="Clerk # ADMIN" FontFamily="{StaticResource OSSemiBold}" FontSize="12" x:Name="lbClerk" VerticalAlignment="Center"/>
                     </Grid>

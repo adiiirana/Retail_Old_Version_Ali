@@ -602,7 +602,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
             /*if (gridView2.FocusedRowHandle >= 0)
             {
-                FetchDetailData(GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle,grdHeader, colInv)));
+                FetchDetailData(GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle,grdHeader, colInvoiceId)));
                 intCustID = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle,grdHeader, colCID));
             }*/
 
@@ -781,7 +781,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
             if (gridView2.FocusedRowHandle >= 0)
             {
-                await FetchDetailData(GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInv)));
+                await FetchDetailData(GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInvoiceId)));
                 intCustID = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colCID));
             }
         }
@@ -806,12 +806,12 @@ namespace OfflineRetailV2.UserControls.POSSection
 
                 if (Settings.DecimalPlace == 3)
                 {
-                    dblPayment = FetchTotalPayment(GeneralFunctions.fnInt32(dr["InvoiceNo"].ToString()));
+                    dblPayment = FetchTotalPayment(GeneralFunctions.fnInt32(dr["InvoiceID"].ToString()));
                     dblBalance = GeneralFunctions.fnDouble((GeneralFunctions.fnDouble(dr["TotalSale"].ToString()) - dblPayment).ToString("f3"));
                 }
                 else
                 {
-                    dblPayment = FetchTotalPayment(GeneralFunctions.fnInt32(dr["InvoiceNo"].ToString()));
+                    dblPayment = FetchTotalPayment(GeneralFunctions.fnInt32(dr["InvoiceID"].ToString()));
                     dblBalance = GeneralFunctions.fnDouble((GeneralFunctions.fnDouble(dr["TotalSale"].ToString()) - dblPayment).ToString("f"));
                 }
 
@@ -834,7 +834,8 @@ namespace OfflineRetailV2.UserControls.POSSection
                                                 dr["OptionValue2"].ToString(),
                                                 dr["OptionValue3"].ToString(),
                                                 strip,
-                                                dr["CustomerID"].ToString()});
+                                                dr["CustomerID"].ToString(),
+                                                dr["InvoiceID"].ToString()});
             }
             dtbl.Dispose();
         }
@@ -960,7 +961,7 @@ namespace OfflineRetailV2.UserControls.POSSection
             PosDataObject.POS objPOS = new PosDataObject.POS();
             objPOS.Connection = SystemVariables.Conn;
             DataTable dtbl = new DataTable();
-            dtbl = objPOS.FetchReprintData_Specific(rg1.IsChecked == true ? 0 : 1, GeneralFunctions.GetCloseOutID(), GeneralFunctions.fnInt32(txtInv.Text.Trim()));
+            dtbl = objPOS.FetchReprintData_Specific(rg1.IsChecked == true ? 0 : 1, GeneralFunctions.GetCloseOutID(), (txtInv.Text ?? "").Trim());
 
             if (dtbl.Rows.Count > 0)
             {
@@ -984,7 +985,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
             if (gridView2.FocusedRowHandle >= 0)
             {
-                await FetchDetailData(GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInv)));
+                await FetchDetailData(GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInvoiceId)));
                 intCustID = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colCID));
             }
 
@@ -1120,7 +1121,7 @@ namespace OfflineRetailV2.UserControls.POSSection
             if (gridView2.FocusedRowHandle >= 0)
             {
                 if (blFetch)
-                    await FetchDetailData(GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInv)));
+                    await FetchDetailData(GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInvoiceId)));
                 intCustID = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colCID));
                 dtCustomerDOB = await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colDOB);
                 if (rg1.IsChecked == true)
@@ -1130,7 +1131,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                     else
                         btnVoid.IsEnabled = false;
 
-                    CurrInv = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInv));
+                    CurrInv = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInvoiceId));
                     if (PrevInv == 0)
                     {
                         PrevInv = CurrInv;
@@ -1210,7 +1211,7 @@ namespace OfflineRetailV2.UserControls.POSSection
         {
             if (gridView2.FocusedRowHandle >= 0)
             {
-                int INV = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInv));
+                int INV = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInvoiceId));
                 int VOIDNO = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colVoidNo));
                 string GA = await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colGA);
                 /*if (Settings.ReceiptPrinterName == "")
@@ -1373,7 +1374,7 @@ namespace OfflineRetailV2.UserControls.POSSection
             dtbl = grdDetail.ItemsSource as DataTable;
 
             if (rg1.IsChecked == true)
-                RearrangeDataForMixNMatchItem(dtbl, GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInv)));
+                RearrangeDataForMixNMatchItem(dtbl, GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInvoiceId)));
 
             double dqty = 0;
             double disc = 0;
@@ -1501,7 +1502,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
             if (dtblReturnItem.Rows.Count > 0)
             {
-                intSelectedReturnInvoiceNo = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInv));
+                intSelectedReturnInvoiceNo = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInvoiceId));
                 DialogResult = true;
                 ResMan.closeKeyboard();
                 CloseKeyboards();
@@ -1538,7 +1539,7 @@ namespace OfflineRetailV2.UserControls.POSSection
             await FetchHeaderData();
             if (gridView2.FocusedRowHandle >= 0)
             {
-                await FetchDetailData(GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInv)));
+                await FetchDetailData(GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInvoiceId)));
                 intCustID = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colCID));
             }
             else
@@ -1606,7 +1607,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
         private async void btnPrint_Click(object sender, RoutedEventArgs e)
         {
-            int INV = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInv));
+            int INV = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInvoiceId));
             int VOIDNO = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colVoidNo));
 
             string GA = await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colGA);
@@ -4470,7 +4471,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                     }
                 }*/
 
-                int INV = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInv));
+                int INV = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInvoiceId));
                 if (new MessageBoxWindow().Show(Properties.Resources.Do_you_want_to_void_this_invoice__, Properties.Resources.Void_Transaction, MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
                 {
                     bool flag = true;
@@ -5238,7 +5239,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                                 await FetchHeaderData();
                                 if (gridView2.FocusedRowHandle >= 0)
                                 {
-                                    await FetchDetailData(GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInv)));
+                                    await FetchDetailData(GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInvoiceId)));
                                     intCustID = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colCID));
                                 }
                             }
@@ -5543,7 +5544,7 @@ namespace OfflineRetailV2.UserControls.POSSection
             /*
            if (rg.SelectedIndex == 0)
            {
-               int INV = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle,grdHeader, colInv));
+               int INV = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle,grdHeader, colInvoiceId));
                double AMT = GeneralFunctions.fnDouble(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle,grdHeader, colAmount));
 
                CallPadResetCount = 0;
@@ -5645,7 +5646,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                             dv1["TotalSale"].ToString(), dv1["ItemID"].ToString(), dv1["ProductID"].ToString(), dv1["ProductType"].ToString(),
                             dv1["Payment"].ToString(), dv1["Balance"].ToString(), dv1["Deposit"].ToString(), dv1["MatrixOptionID"].ToString(),
                             dv1["OptionValue1"].ToString(), dv1["OptionValue2"].ToString(), dv1["OptionValue3"].ToString(), dv1["Image"],
-                            dv1["CustomerID"].ToString()});
+                            dv1["CustomerID"].ToString(), dv1["InvoiceID"].ToString()});
 
                         }
                     }
@@ -5663,7 +5664,7 @@ namespace OfflineRetailV2.UserControls.POSSection
             {
                 LawAwayRecordCustID = Convert.ToInt32(dr["CustomerID"].ToString());
                 totDeposit = totDeposit + GeneralFunctions.fnDouble(dr["Deposit"].ToString());
-                tempinv = GeneralFunctions.fnInt32(dr["InvoiceNo"].ToString());
+                tempinv = GeneralFunctions.fnInt32(dr["InvoiceID"].ToString());
                 if (tempinv > intMaxInvNo) intMaxInvNo = tempinv;
             }
             if (dtbl.Rows.Count == 0)
@@ -5824,6 +5825,7 @@ namespace OfflineRetailV2.UserControls.POSSection
             dtblLayaway.Columns.Add("OptionValue3", System.Type.GetType("System.String"));
             dtblLayaway.Columns.Add("Image", System.Type.GetType("System.Byte[]"));
             dtblLayaway.Columns.Add("CustomerID", System.Type.GetType("System.String"));
+            dtblLayaway.Columns.Add("InvoiceID", System.Type.GetType("System.String"));
         }
         private void SetIndividualDepositForRefund()
         {
@@ -5983,7 +5985,7 @@ namespace OfflineRetailV2.UserControls.POSSection
                     //  reload detail table
                     if (gridView2.FocusedRowHandle >= 0)
                     {
-                        await FetchDetailData(GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInv)));
+                        await FetchDetailData(GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInvoiceId)));
                         intCustID = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colCID));
                     }
 
@@ -6039,7 +6041,7 @@ namespace OfflineRetailV2.UserControls.POSSection
             Settings.GetLocalSetup();
             if (await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colGA) == "Y") return;
 
-            int selectedInvoiceNumber = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInv));
+            int selectedInvoiceNumber = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInvoiceId));
 
             DataTable dtbl = new DataTable();
             dtbl = grdDetail.ItemsSource as DataTable;
@@ -6111,7 +6113,7 @@ namespace OfflineRetailV2.UserControls.POSSection
             dtbl = grdDetail.ItemsSource as DataTable;
 
             if (rg1.IsChecked == true)
-                RearrangeDataForMixNMatchItem(dtbl, GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInv)));
+                RearrangeDataForMixNMatchItem(dtbl, GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInvoiceId)));
 
             double dqty = 0;
             double disc = 0;
@@ -7408,7 +7410,7 @@ namespace OfflineRetailV2.UserControls.POSSection
         private async void VoidReceipt_Click(object sender, RoutedEventArgs e)
         {
             Settings.GetLocalSetup();
-            int INV = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInv));
+            int INV = GeneralFunctions.fnInt32(await GeneralFunctions.GetCellValue1(gridView2.FocusedRowHandle, grdHeader, colInvoiceId));
             if (new MessageBoxWindow().Show(Properties.Resources.Do_you_want_to_void_this_invoice__, Properties.Resources.Void_Transaction, MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
             {
                 if (INV != 0)

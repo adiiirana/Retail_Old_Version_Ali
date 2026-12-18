@@ -537,7 +537,7 @@ namespace PosDataObject
             //strSQLProduct = " and a.Producttype in ('P','K','U','M','S','W','E','F','T','B')";
 
             strSQLComm =    " select a.ProductType as PT,isnull(a.Qty,0) as Qty,isnull(a.Price,0) as Price, isnull(a.Cost,0) as Cost, "
-                          + " isnull(a.Discount,0) as Discount,i.ID as InvoiceNo, t.TransDate as InvoiceDate, isnull(p.DiscountedCost,0) as DCost "
+                          + " isnull(a.Discount,0) as Discount," + PosDataObject.POS.ShownInvoiceNo("i") + " as InvoiceNo, t.TransDate as InvoiceDate, isnull(p.DiscountedCost,0) as DCost "
                           + " from Trans t left outer join Invoice i on t.ID = i.TransactionNo "
                           + " left outer join item a on a.InvoiceNo = i.ID or a.InvoiceNo = i.RepairParentID " + strSQLProduct
                           + " left outer join  Product p on a.ProductID = p.ID "
@@ -1892,7 +1892,7 @@ namespace PosDataObject
 
             DataTable dtbl = new DataTable();
             string strSQLComm = " select CAST(c.ID as nvarchar(20)) as ConsignorKey, c.Name as ConsignorName, c.ConsignorID as ConsignorCode, "
-                              + " t.TransDate, inv.ID as InvoiceNo, i.SKU, i.Description, i.Qty, "
+                              + " t.TransDate, " + PosDataObject.POS.ShownInvoiceNo("inv") + " as InvoiceNo, i.SKU, i.Description, i.Qty, "
                               + " (ISNULL(i.ConsignorAmount,0) + ISNULL(i.ConsignorCommissionAmount,0)) as NetSale, "
                               + " ISNULL(i.ConsignorCommissionRate,0) as ConsignorCommissionRate, "
                               + " ISNULL(i.ConsignorCommissionAmount,0) as ConsignorCommissionAmount, "
@@ -4356,7 +4356,7 @@ namespace PosDataObject
                 sqlfilter = " and t.TransType = 18 and iv.status = 18 ";
             }
 
-            strSQLComm =  " select distinct iv.ID as InvoiceNo,t.employeeID,t.TransDate,e.lastname + ', ' + e.firstname as Emp,"
+            strSQLComm =  " select distinct " + PosDataObject.POS.ShownInvoiceNo("iv") + " as InvoiceNo,t.employeeID,t.TransDate,e.lastname + ', ' + e.firstname as Emp,"
                         + " iv.Tax,iv.Discount,iv.TotalSale,iv.RepairAmount from Trans t left outer join Invoice iv "
                         + " on t.ID = iv.TransactionNo left outer join employee e on t.EmployeeID = e.ID  "
                         + " where (1 = 1) " + sqlfilter + " and t.CustomerID = @CustID order by iv.ID ";
@@ -4376,7 +4376,7 @@ namespace PosDataObject
                 objSQLReader = objSQlComm.ExecuteReader();
 
                 dtbl.Columns.Add("TransDate", System.Type.GetType("System.String"));
-                dtbl.Columns.Add("InvNo", System.Type.GetType("System.Int32"));
+                dtbl.Columns.Add("InvNo", System.Type.GetType("System.String"));
                 dtbl.Columns.Add("Tax", System.Type.GetType("System.Double"));
                 dtbl.Columns.Add("Discount", System.Type.GetType("System.Double"));
                 dtbl.Columns.Add("TotalSale", System.Type.GetType("System.Double"));
@@ -4412,7 +4412,7 @@ namespace PosDataObject
                     }
 
                     dtbl.Rows.Add(new object[] {   objSQLReader["TransDate"].ToString(),
-                                                   Functions.fnInt32(objSQLReader["InvoiceNo"].ToString()),
+                                                   objSQLReader["InvoiceNo"].ToString(),
                                                    Functions.fnDouble(objSQLReader["Tax"].ToString()),
                                                    Functions.fnDouble(objSQLReader["Discount"].ToString()),
                                                    T,subT,stremp
@@ -4508,7 +4508,7 @@ namespace PosDataObject
             DataTable dtbl = new DataTable();
             string strSQLComm = "";
 
-            strSQLComm =  " select t.TransDate ,iv.ID as InvoiceNo,iv.Tax,iv.Discount,iv.TotalSale, "
+            strSQLComm =  " select t.TransDate ," + PosDataObject.POS.ShownInvoiceNo("iv") + " as InvoiceNo,iv.Tax,iv.Discount,iv.TotalSale, "
                         + " i.ProductType,i.SKU, i.Description,i.Price,i.NormalPrice,i.Qty,i.Cost "
                         + " from Trans t left outer join Invoice iv on t.ID = iv.TransactionNo "
                         + " and iv.Status = 3 left outer join Item i on iv.ID = i.InvoiceNo "
@@ -5782,12 +5782,12 @@ namespace PosDataObject
             }
 
             if (CentralF == "N")
-                strSQLComm =  " select t.TransDate ,iv.ID as InvoiceNo, g.GiftCertID , g.Amount, '-' as Type  "
+                strSQLComm =  " select t.TransDate ," + PosDataObject.POS.ShownInvoiceNo("iv") + " as InvoiceNo, g.GiftCertID , g.Amount, '-' as Type  "
                             + " from Trans t left outer join Invoice iv on t.ID = iv.TransactionNo "
                             + " left outer join tender td on td.TransactionNo = t.ID "
                             + " left outer join GiftCert g on g.TenderNo = td.ID  "
                             + " Where (1 = 1) and g.TenderNo > 0 " + strSQLDate + strSQLProduct
-                            + " union select t.TransDate ,iv.ID as InvoiceNo, g.GiftCertID , g.Amount, '+' as Type "
+                            + " union select t.TransDate ," + PosDataObject.POS.ShownInvoiceNo("iv") + " as InvoiceNo, g.GiftCertID , g.Amount, '+' as Type "
                             + " from Trans t left outer join Invoice iv on t.ID = iv.TransactionNo "
                             + " left outer join item i on i.InvoiceNo = iv.ID "
                             + " left outer join GiftCert g on g.ItemID = i.ID  "
@@ -5795,12 +5795,12 @@ namespace PosDataObject
                             + " order by g.GiftCertID, t.TransDate ";
 
             if (CentralF == "Y")
-                strSQLComm = " select t.TransDate ,iv.ID as InvoiceNo, g.GiftCertID , g.Amount, '-' as Type  "
+                strSQLComm = " select t.TransDate ," + PosDataObject.POS.ShownInvoiceNo("iv") + " as InvoiceNo, g.GiftCertID , g.Amount, '-' as Type  "
                             + " from Trans t left outer join Invoice iv on t.ID = iv.TransactionNo "
                             + " left outer join tender td on td.TransactionNo = t.ID "
                             + " left outer join GiftCert g on g.TenderNo = td.ID  "
                             + " Where (1 = 1) and g.TenderNo > 0 and g.issuestore = '" + storec  + "'" + strSQLDate + strSQLProduct
-                            + " union select t.TransDate ,iv.ID as InvoiceNo, g.GiftCertID , g.Amount, '+' as Type "
+                            + " union select t.TransDate ," + PosDataObject.POS.ShownInvoiceNo("iv") + " as InvoiceNo, g.GiftCertID , g.Amount, '+' as Type "
                             + " from Trans t left outer join Invoice iv on t.ID = iv.TransactionNo "
                             + " left outer join item i on i.InvoiceNo = iv.ID "
                             + " left outer join GiftCert g on g.ItemID = i.ID  "
@@ -6103,7 +6103,7 @@ namespace PosDataObject
 
             strSQLComm =   " select c.CustomerID as CustID,c.LastName + ', ' + c.FirstName as Customer,c.Email, "
                          + " c.Company,c.Address1,c.Address2,c.City,c.State,c.Zip,c.HomePhone, "
-                         + " t.TransDate, i.ID as InvoiceNo,i.LayawayNo,it.SKU, it.Description, it.Qty, i.TotalSale, l.DateDue "
+                         + " t.TransDate, " + PosDataObject.POS.ShownInvoiceNo("i") + " as InvoiceNo,i.LayawayNo,it.SKU, it.Description, it.Qty, i.TotalSale, l.DateDue "
                          + " from trans t left outer join invoice i on i.transactionno = t.ID "
                          + " left outer join item it on it.invoiceno = i.ID "
                          + " left outer join layaway l on i.LayawayNo = l.ID "

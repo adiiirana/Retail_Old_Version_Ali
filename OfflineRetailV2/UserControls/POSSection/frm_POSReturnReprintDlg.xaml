@@ -387,6 +387,7 @@
                             </dxg:GridColumn.EditSettings>
                         </dxg:GridColumn>
                         <dxg:GridColumn FieldName="InvoiceNo" Header="Inv No." Width="*" x:Name="colInv"/>
+                        <dxg:GridColumn FieldName="InvoiceID" Visible="False" x:Name="colInvoiceId"/>
                         <dxg:GridColumn FieldName="CustomerID" Header="Cust ID" Width="*" x:Name="colCustID"/>
                         <dxg:GridColumn FieldName="Customer" Header="Customer" Width="*" x:Name="colCust"/>
                         <dxg:GridColumn FieldName="Amount" Header="   Amount" Width="*" x:Name="colAmount" HorizontalHeaderContentAlignment="Right">

@@ -538,6 +538,10 @@
       <DependentUpon>rep_TJD.cs</DependentUpon>
     </Compile>
     <Compile Include="SharedData.cs" />
+    <Compile Include="SumUp\SumUpClient.cs" />
+    <Compile Include="SumUp\SumUpPayDialog.cs" />
+    <Compile Include="SumUp\SumUpPaymentStore.cs" />
+    <Compile Include="SumUp\SumUpReaderPayDialog.cs" />
     <Compile Include="UserControls\Administrator\CloudSyncStatusHelper.cs" />
     <Compile Include="UserControls\Administrator\frm_PrinterTemplateActivationDlg.xaml.cs">
       <DependentUpon>frm_PrinterTemplateActivationDlg.xaml</DependentUpon>
@@ -5425,10 +5429,10 @@
     <Resource Include="Resources\Icons\AddProduct\PiggyCyan.png" />
     <Resource Include="Resources\Icons\AddProduct\UploadGold.png" />
     <Resource Include="txt.txt" />
-        <Content Include="Config\LoyaltyCountryFormats.json">
+    <Content Include="Config\LoyaltyCountryFormats.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-<Content Include="Refs\alabel.DLL" />
+    <Content Include="Refs\alabel.DLL" />
     <Content Include="Refs\AxInterop.WMPLib.DLL" />
     <Content Include="Refs\DevExpress.Charts.v19.2.Core.dll" />
     <Content Include="Refs\DevExpress.Data.v19.2.dll" />

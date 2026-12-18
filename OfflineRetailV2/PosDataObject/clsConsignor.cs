@@ -1134,7 +1134,7 @@ namespace PosDataObject
         public DataTable FetchSalesHistory(int consignId)
         {
             DataTable dtbl = new DataTable();
-            string strSQLComm = " select i.ID, inv.ID as InvoiceNo, t.TransDate, i.SKU, i.Description, i.Qty, "
+            string strSQLComm = " select i.ID, " + PosDataObject.POS.ShownInvoiceNo("inv") + " as InvoiceNo, t.TransDate, i.SKU, i.Description, i.Qty, "
                               + " ISNULL(i.ConsignorAmount,0) as Payable, ISNULL(i.ConsignorCommissionAmount,0) as StoreComm "
                               + " from Item i "
                               + " inner join Invoice inv on inv.ID = i.InvoiceNo "
