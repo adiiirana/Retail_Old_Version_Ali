@@ -45,12 +45,12 @@ namespace OfflineRetailV2.UserControls
             if (Settings.IsWholesaleActive == 1)
             {
                 cmbSaleType.Visibility = Visibility.Visible;
-                
+
             }
             else
             {
                 cmbSaleType.Visibility = Visibility.Collapsed;
-                
+
             }
             cmbSaleType.SelectedIndex = 0;
         }
@@ -182,6 +182,8 @@ namespace OfflineRetailV2.UserControls
         {
             (Window.GetWindow(this) as MainWindow).btnFrontOffice.PreviewMouseLeftButtonDown += BtnFrontOffice_PreviewMouseLeftButtonDown;
             //Title.Text = "Manage Register";
+            // New design: "Print in Receipt Printer" switch starts from the Default Closeout Printer setting
+            chkReceiptPrinter.IsChecked = Settings.DefaultCloseoutPrinter == "Receipt Printer";
             dtblCloseout = new DataTable();
             dtblCloseout.Columns.Add("ID", System.Type.GetType("System.String"));
             dtblCloseout.Columns.Add("TenderName", System.Type.GetType("System.String"));
@@ -226,13 +228,13 @@ namespace OfflineRetailV2.UserControls
         {
             if (Settings.IsWholesaleActive == 1)
             {
-                cmbSaleType.Visibility=Visibility.Visible;
+                cmbSaleType.Visibility = Visibility.Visible;
             }
             else
             {
-                cmbSaleType.Visibility= Visibility.Collapsed;
+                cmbSaleType.Visibility = Visibility.Collapsed;
             }
-                RefreshSaleType();
+            RefreshSaleType();
         }
 
         private void BtnEdit_Click(object sender, RoutedEventArgs e)
@@ -379,10 +381,10 @@ namespace OfflineRetailV2.UserControls
         private void BtnBD_Click(object sender, RoutedEventArgs e)
         {
             if ((SystemVariables.CurrentUserID > 0) && (!SecurityPermission.AccessCashInOut))
-           {
-               DocMessage.MsgPermission();
-               return;
-           }
+            {
+                DocMessage.MsgPermission();
+                return;
+            }
 
             blurGrid.Visibility = Visibility.Visible;
             frm_CashInOutDlg frm = new frm_CashInOutDlg();
@@ -402,9 +404,9 @@ namespace OfflineRetailV2.UserControls
 
             PosDataObject.Closeout objCloseoutM = new PosDataObject.Closeout();
             objCloseoutM.Connection = new SqlConnection(SystemVariables.ConnectionString);
-            objCloseoutM.ExecuteCloseoutReportProc(CTYPE, COUTID, Settings.TerminalName, Settings.TaxInclusive,"N");
+            objCloseoutM.ExecuteCloseoutReportProc(CTYPE, COUTID, Settings.TerminalName, Settings.TaxInclusive, "N");
 
-            if (Settings.DefaultCloseoutPrinter == "Receipt Printer")
+            if (chkReceiptPrinter.IsChecked == true)
             {
                 blurGrid.Visibility = Visibility.Visible;
                 POSSection.frmPOSInvoicePrintDlg frm_POSInvoicePrintDlg = new POSSection.frmPOSInvoicePrintDlg();
@@ -1543,7 +1545,7 @@ namespace OfflineRetailV2.UserControls
                 finally { frm_CloseoutCountDlg.Close(); }
 
                 // 5. Generate the Final Z-Report
-                
+
 
                 if (isTradeCustomer)
                 {
@@ -1637,8 +1639,7 @@ namespace OfflineRetailV2.UserControls
             {
                 btnBD.Visibility = Visibility.Collapsed;
                 btnEdit.Visibility = Visibility.Collapsed;
-                btnReprint.Visibility=Visibility.Collapsed;
-                CashInOutColumn.Width = new GridLength(0);
+                btnReprint.Visibility = Visibility.Collapsed;
 
 
 
@@ -1648,7 +1649,6 @@ namespace OfflineRetailV2.UserControls
                 btnBD.Visibility = Visibility.Visible;
                 btnEdit.Visibility = Visibility.Visible;
                 btnReprint.Visibility = Visibility.Visible;
-                CashInOutColumn.Width = new GridLength(1, GridUnitType.Star);
             }
         }
 
@@ -1668,6 +1668,15 @@ namespace OfflineRetailV2.UserControls
             {
                 RefreshSaleType();
             }
+            // New design: the main header shows "Exit" while Manage Register is open; it closes this screen.
+            var mw = Window.GetWindow(this) as MainWindow;
+            if (mw != null) mw.SetHeaderExit(this.IsVisible ? (System.Action)(() => BtnCancel_Click(this, null)) : null);
+        }
+
+        /// <summary>Till Summary tile (new design). No register-totals screen exists in the app yet.</summary>
+        private void BtnTillSummary_Click(object sender, RoutedEventArgs e)
+        {
+            DocMessage.MsgInformation("Till Summary is not available yet.");
         }
     }
 }

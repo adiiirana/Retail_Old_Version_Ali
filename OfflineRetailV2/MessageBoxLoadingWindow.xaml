@@ -6,23 +6,41 @@
         xmlns:cc="clr-namespace:OfflineRetailV2.Controls"
         xmlns:local="clr-namespace:OfflineRetailV2"
         mc:Ignorable="d"
-        Title="" Height="180"  Width="350"  WindowStyle="None" Topmost="True" ResizeMode="NoResize"  WindowStartupLocation="CenterScreen"
+        Title="" Height="330"  Width="540"  WindowStyle="None" Topmost="True" ResizeMode="NoResize"  WindowStartupLocation="CenterScreen"
         AllowsTransparency="True"  Background="Transparent">
 
-    <Grid>
-        <Border Style="{DynamicResource Border1}" BorderBrush="Transparent"  BorderThickness="0" CornerRadius="3.5"/>
-        <Border Style="{DynamicResource Border2}" BorderBrush="#B31F5364"  BorderThickness="1" CornerRadius="3">
-            <Grid Margin="5">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
+    <!-- New design loading card: white card, navy XE mark, message (ContentTextBlock, set by the code-behind)
+         and a navy bar sliding along a light track (animation started in code, see InitCard). -->
+    <Grid Margin="20">
+        <Border CornerRadius="22" Background="#FFFFFF">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="30" ShadowDepth="8" Direction="270" Opacity="0.28" Color="#0B1F4D"/>
+            </Border.Effect>
+        </Border>
+        <Border CornerRadius="22" x:Name="cardBody" Background="#FFFFFF">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="36,0">
+                <!-- XE mark (vector, so it stays sharp at any size) -->
+                <Viewbox Height="70" HorizontalAlignment="Center">
+                    <Canvas Width="124" Height="100">
+                        <Path Data="M4,4 L60,96 L120,96" Stroke="#0B3A8C" StrokeThickness="12" StrokeLineJoin="Miter" StrokeStartLineCap="Flat" StrokeEndLineCap="Flat"/>
+                        <Path Data="M4,96 L60,4 L120,4" Stroke="#0B3A8C" StrokeThickness="12" StrokeLineJoin="Miter" StrokeStartLineCap="Flat" StrokeEndLineCap="Flat"/>
+                        <Rectangle Canvas.Left="82" Canvas.Top="44" Width="38" Height="12" RadiusX="6" RadiusY="6" Fill="#1FA8E0"/>
+                    </Canvas>
+                </Viewbox>
+                <TextBlock x:Name="ContentTextBlock" Text="Loading, please wait..." TextAlignment="Center" TextWrapping="Wrap" MaxWidth="440"
+                           FontFamily="pack://application:,,,/OfflineRetailV2;component/Resources/Fonts/#Poppins SemiBold" FontSize="25"
+                           Foreground="#0B1F4D" HorizontalAlignment="Center" Margin="0,24,0,0"/>
 
-                <TextBlock Grid.Row="2" x:Name="ContentTextBlock" TextAlignment="Center" Padding="0" TextWrapping="WrapWithOverflow" 
-                   Text="Loading..." FontSize="24" FontWeight="UltraLight" FontFamily="{StaticResource OSLight}" 
-                   VerticalAlignment="Center" HorizontalAlignment="Center" Height="Auto"/>
-
-            </Grid>
-
+                <!-- progress track with a sliding white segment -->
+                <Grid Width="400" Height="10" Margin="0,30,0,0" x:Name="barTrack">
+                    <Border CornerRadius="5" Background="#E6ECF6" Padding="0" BorderThickness="0"/>
+                    <Border Width="150" HorizontalAlignment="Left" CornerRadius="5" Background="#0B3A8C" Padding="0" BorderThickness="0">
+                        <Border.RenderTransform>
+                            <TranslateTransform x:Name="barMove" X="0"/>
+                        </Border.RenderTransform>
+                    </Border>
+                </Grid>
+            </StackPanel>
         </Border>
     </Grid>
 </Window>

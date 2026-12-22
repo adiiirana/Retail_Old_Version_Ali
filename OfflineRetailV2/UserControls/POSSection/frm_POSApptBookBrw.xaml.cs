@@ -88,6 +88,9 @@ namespace OfflineRetailV2.UserControls.POSSection
         {
             InitializeComponent();
             ModalWindow.CloseCommand = new CommandBase(OnCloseCOmmand);
+
+            // new design: rounded corners
+            dlgBody.SizeChanged += (s, e) => dlgBody.Clip = new System.Windows.Media.RectangleGeometry(new Rect(dlgBody.RenderSize), 20, 20);
         }
 
         private void OnCloseCOmmand(object obj)
@@ -415,9 +418,9 @@ namespace OfflineRetailV2.UserControls.POSSection
             schdctrl.ActiveViewType = DevExpress.Xpf.Scheduling.ViewType.DayView;
             schdctrl.GroupType = DevExpress.XtraScheduler.SchedulerGroupType.None;
 
-            if (aptcnt == 0) lbcnt.Text = "No Appointment";
-            else if (aptcnt == 1) lbcnt.Text = "1 Appointment";
-            else lbcnt.Text = aptcnt.ToString() + " " + " Appointments";
+            if (aptcnt == 0) lbcnt.Text = "No appointments scheduled";
+            else if (aptcnt == 1) lbcnt.Text = "1 appointment scheduled";
+            else lbcnt.Text = aptcnt.ToString() + " appointments scheduled";
 
             //schdstrg.EndUpdate();
         }
@@ -709,10 +712,16 @@ namespace OfflineRetailV2.UserControls.POSSection
             if (strApptAction == "Booking")
             {
                 Title.Text = "Book Appointment";
+                txtSubtitle.Text = "Pick a time to book or update an appointment";
+                txtCloseLabel.Text = "Done";
             }
             else
             {
                 Title.Text = "Recall Appointment";
+                txtSubtitle.Text = "Select an appointment to recall";
+                txtCloseLabel.Text = "Cancel";
+                // new design: recall look (filled day arrows, light scroll arrows, X on Cancel)
+                prev.Tag = next.Tag = UpScrollButton.Tag = DownScrollButton.Tag = btnOK.Tag = "recall";
             }
 
 

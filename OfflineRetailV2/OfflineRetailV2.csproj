@@ -86,14 +86,14 @@
   <ItemGroup>
     <Reference Include="alabel, Version=3.0.0.1, Culture=neutral, PublicKeyToken=d531470845f8eb5a, processorArchitecture=MSIL">
       <SpecificVersion>False</SpecificVersion>
-      <HintPath>..\..\..\Refs\alabel.DLL</HintPath>
+      <HintPath>Refs\alabel.DLL</HintPath>
     </Reference>
     <Reference Include="AxInterop.WMPLib, Version=1.0.0.0, Culture=neutral, processorArchitecture=MSIL">
       <SpecificVersion>False</SpecificVersion>
-      <HintPath>..\..\..\Refs\AxInterop.WMPLib.dll</HintPath>
+      <HintPath>Refs\AxInterop.WMPLib.DLL</HintPath>
     </Reference>
     <Reference Include="BookersIntegration">
-      <HintPath>bin\Debug\BookersIntegration.dll</HintPath>
+      <HintPath>Refs\BookersIntegration.dll</HintPath>
     </Reference>
     <Reference Include="Dapper, Version=2.0.0.0, Culture=neutral, processorArchitecture=MSIL">
       <HintPath>..\packages\Dapper.2.0.30\lib\net461\Dapper.dll</HintPath>
@@ -234,10 +234,10 @@
     <Reference Include="DevExpress.XtraScheduler.v24.1.Core, Version=24.1.3.0, Culture=neutral, PublicKeyToken=b88d1754d700e49a, processorArchitecture=MSIL" />
     <Reference Include="DocManagerControls, Version=1.0.7758.19423, Culture=neutral, processorArchitecture=MSIL">
       <SpecificVersion>False</SpecificVersion>
-      <HintPath>bin\Debug\DocManagerControls.DLL</HintPath>
+      <HintPath>Refs\DocManagerControls.DLL</HintPath>
     </Reference>
     <Reference Include="Interop.WMPLib">
-      <HintPath>..\..\..\Refs\Interop.WMPLib.dll</HintPath>
+      <HintPath>Refs\Interop.WMPLib.dll</HintPath>
       <EmbedInteropTypes>True</EmbedInteropTypes>
     </Reference>
     <Reference Include="Microsoft.Bcl.AsyncInterfaces, Version=8.0.0.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51, processorArchitecture=MSIL">
@@ -278,7 +278,7 @@
     </Reference>
     <Reference Include="ReachFramework" />
     <Reference Include="Seagull.BarTender.Print, Version=9.40.3.1, Culture=neutral, PublicKeyToken=109ff779a1b4cbc7, processorArchitecture=x86">
-      <HintPath>bin\Debug\Seagull.BarTender.Print.DLL</HintPath>
+      <HintPath>Refs\Seagull.BarTender.Print.DLL</HintPath>
       <SpecificVersion>False</SpecificVersion>
       <EmbedInteropTypes>False</EmbedInteropTypes>
     </Reference>
@@ -407,7 +407,7 @@
     </Reference>
     <Reference Include="TaskScheduler, Version=10.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35, processorArchitecture=MSIL">
       <SpecificVersion>False</SpecificVersion>
-      <HintPath>bin\Debug\TaskScheduler.DLL</HintPath>
+      <HintPath>Refs\TaskScheduler.DLL</HintPath>
     </Reference>
     <Reference Include="UIAutomationProvider" />
     <Reference Include="WebSocket4Net, Version=0.15.2.11, Culture=neutral, PublicKeyToken=eb4e154b696bf72a, processorArchitecture=MSIL">
@@ -2076,6 +2076,9 @@
     <Compile Include="UserControls\Administrator\frm_SMHostBrwUC.xaml.cs">
       <DependentUpon>frm_SMHostBrwUC.xaml</DependentUpon>
     </Compile>
+    <Compile Include="UserControls\Administrator\NdAdminUI.cs" />
+    <Compile Include="UserControls\Administrator\NdListDecorator.cs" />
+    <Compile Include="UserControls\Administrator\NdFormFlow.cs" />
     <Compile Include="UserControls\Administrator\frm_SMItemBrwUC.xaml.cs">
       <DependentUpon>frm_SMItemBrwUC.xaml</DependentUpon>
     </Compile>
@@ -3124,6 +3127,18 @@
       <SubType>Designer</SubType>
     </Page>
     <Page Include="Resources\CustomTheme.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Resources\NewDesignStyles.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Resources\NdBackOffice.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Resources\NewDesignDialogOverrides.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
@@ -5244,6 +5259,8 @@
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Resources\Images\Background.png" />
+    <Resource Include="Resources\Images\LoginBackground.jpg" />
+    <Resource Include="Resources\Images\LoginStore.jpg" />
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Resources\Icons\GreaterThan.png" />
@@ -5474,4 +5491,4 @@
   </ItemGroup>
   <ItemGroup />
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
-</Project>
+</Project>

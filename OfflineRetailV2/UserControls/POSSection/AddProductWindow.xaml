@@ -10,21 +10,147 @@ xmlns:dxg="http://schemas.devexpress.com/winfx/2008/xaml/grid"
         xmlns:dxb="http://schemas.devexpress.com/winfx/2008/xaml/bars"
         AllowsTransparency="True" WindowStyle="None" Background="Transparent" WindowStartupLocation="CenterScreen"
         Title="" Foreground="White" Width="1024" Height="755" Loaded="Window_Loaded" Closing="Window_Closing">
-    <cc:ModalWindow x:Name="ModalWindow">
-        <Grid Margin="9">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Resources/NewDesignStyles.xaml"/>
+                <ResourceDictionary Source="/Resources/NewDesignDialogOverrides.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <!-- one navy accent (#2E3A5C) for the whole form, like the rest of the admin side -->
+            <Style x:Key="OuterPOSTabItemStyle" TargetType="{x:Type TabItem}">
+                <Setter Property="Height" Value="40"/>
+                <Setter Property="Margin" Value="0,0,8,8"/>
+                <Setter Property="Padding" Value="16,0"/>
+                <Setter Property="MinWidth" Value="96"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="IsTabStop" Value="False"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="{x:Type TabItem}">
+                            <Border x:Name="bd" CornerRadius="10" Background="#FFFFFF" BorderBrush="#DCE0EC" BorderThickness="1.2" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#F3F5FA"/></Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="bd" Property="Background" Value="#2E3A5C"/>
+                                    <Setter TargetName="bd" Property="BorderBrush" Value="#2E3A5C"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Opacity" Value="0.5"/></Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="DeletePhotoButton" TargetType="{x:Type Button}" BasedOn="{StaticResource NdPhotoButton}">
+                <Setter Property="Background" Value="#2E3A5C"/>
+                <Setter Property="Tag" Value="Delete Photo"/>
+                <Setter Property="Content" Value="{StaticResource ND.Icon.Trash}"/>
+                <Setter Property="Template" Value="{StaticResource NdPhotoTemplate}"/>
+            </Style>
+            <Style x:Key="ScanPhotoButton" TargetType="{x:Type Button}" BasedOn="{StaticResource NdPhotoButton}">
+                <Setter Property="Background" Value="#2E3A5C"/>
+                <Setter Property="Tag" Value="Scan Photo"/>
+                <Setter Property="Content" Value="{StaticResource ND.Icon.Fullscreen}"/>
+                <Setter Property="Template" Value="{StaticResource NdPhotoTemplate}"/>
+            </Style>
+            <Style x:Key="SelectPhotoButton" TargetType="{x:Type Button}" BasedOn="{StaticResource NdPhotoButton}">
+                <Setter Property="Background" Value="#2E3A5C"/>
+                <Setter Property="Tag" Value="Select Photo"/>
+                <Setter Property="Content" Value="{StaticResource ND.Icon.Grid}"/>
+                <Setter Property="Template" Value="{StaticResource NdPhotoTemplate}"/>
+            </Style>
+            <Style TargetType="{x:Type dxg:GridColumnHeader}">
+                <Setter Property="Background" Value="#2E3A5C"/>
+                <Setter Property="BorderBrush" Value="#3B4A72"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+                <Setter Property="FontFamily" Value="{StaticResource ND.Font.SemiBold}"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="MinHeight" Value="42"/>
+            </Style>
+            <!-- "+" (add department / category): navy rounded square instead of the green circle -->
+            <DrawingImage x:Key="GreenAdd">
+                <DrawingImage.Drawing>
+                    <DrawingGroup>
+                        <GeometryDrawing Brush="#2E3A5C">
+                            <GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,24,24" RadiusX="6" RadiusY="6"/></GeometryDrawing.Geometry>
+                        </GeometryDrawing>
+                        <GeometryDrawing Geometry="M12,7 L12,17 M7,12 L17,12">
+                            <GeometryDrawing.Pen><Pen Brush="#FFFFFF" Thickness="2.2" StartLineCap="Round" EndLineCap="Round"/></GeometryDrawing.Pen>
+                        </GeometryDrawing>
+                    </DrawingGroup>
+                </DrawingImage.Drawing>
+            </DrawingImage>
+            <!-- approved back-office header buttons: red outline Cancel x, navy Save -->
+            <Style x:Key="NdBoCancel" TargetType="{x:Type Button}">
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="{x:Type Button}">
+                            <Border x:Name="bd" Background="#FFFFFF" BorderBrush="#E0645C" BorderThickness="1.4" CornerRadius="8">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <TextBlock Text="{TemplateBinding Content}" FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="14" Foreground="#D93A30" VerticalAlignment="Center"/>
+                                    <Path Data="{StaticResource ND.Icon.Close}" Style="{StaticResource ND.IconPath}" Stroke="#D93A30" StrokeThickness="2.2" Width="10" Height="10" Margin="9,0,0,0"/>
+                                </StackPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#FDF1F0"/></Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="NdBoSave" TargetType="{x:Type Button}">
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="{x:Type Button}">
+                            <Border x:Name="bd" Background="#2E3A5C" CornerRadius="8">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <TextBlock Text="{TemplateBinding Content}" FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="14" Foreground="#FFFFFF" VerticalAlignment="Center"/>
+                                    <Path Data="{StaticResource ND.Icon.Check}" Style="{StaticResource ND.IconPath}" Stroke="#FFFFFF" StrokeThickness="2.2" Width="12" Height="12" Margin="9,0,0,0"/>
+                                </StackPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#3B4A72"/></Trigger>
+                                <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Opacity" Value="0.45"/></Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <!-- New design (Add / Edit Item): light header with title + actions, pill tabs, section cards; the form itself is unchanged. -->
+    <Grid Margin="10">
+        <!-- kept for the code-behind (sets its CloseCommand); the visible chrome is drawn below -->
+        <cc:ModalWindow x:Name="ModalWindow" Visibility="Collapsed"/>
+        <Border CornerRadius="20" Background="#F4F6FB" Effect="{StaticResource ND.ShadowLarge}"/>
+        <Border CornerRadius="20" x:Name="dlgBody">
+        <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
 
             </Grid.RowDefinitions>
-            <Grid Grid.Row="0">
+            <Grid Grid.Row="0" Height="72">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"></ColumnDefinition>
                     <ColumnDefinition Width="Auto"></ColumnDefinition>
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="Title"  x:Name="Title" VerticalAlignment="Center" Style="{DynamicResource BlueHeading}" />
-                <Grid Grid.Column="1" HorizontalAlignment="Right" Margin="0,0,20,0">
+                <Border Grid.ColumnSpan="2" Background="#FFFFFF" CornerRadius="20,20,0,0" BorderBrush="#E3E7EF" BorderThickness="0,0,0,1"/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="22,0,0,0">
+                    <Border Width="44" Height="44" CornerRadius="10" Background="#2E3A5C" Margin="0,0,14,0">
+                        <Path Data="{StaticResource ND.Icon.Layers}" Style="{StaticResource ND.IconPath}" Stroke="#FFFFFF" StrokeThickness="1.9" Width="21" Height="21"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Title" x:Name="Title" FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="24" Foreground="#111827" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="Name, category, price and tax — enough to sell on the till" FontFamily="Segoe UI" FontSize="13.5" Foreground="#4B5563" Margin="0,1,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+                <Grid Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,18,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"></ColumnDefinition>
                         <ColumnDefinition Width="9"></ColumnDefinition>
@@ -32,20 +158,18 @@ xmlns:dxg="http://schemas.devexpress.com/winfx/2008/xaml/grid"
                         <ColumnDefinition Width="9"></ColumnDefinition>
                         <ColumnDefinition Width="Auto"></ColumnDefinition>
                     </Grid.ColumnDefinitions>
-                    <Button Content="OK" Grid.Column="0" Height="35" Width="250" FontFamily="{StaticResource OSSemiBold}" 
-                        Style="{DynamicResource GeneralButtonStyle}" x:Name="btnProductType" Visibility="Hidden" Click="BtnProductType_Click"/>
-                    <Button Grid.Column="2" Content="CANCEL" Height="35" Width="120" FontFamily="{StaticResource OSSemiBold}" 
-                        Style="{DynamicResource CancelButtonStyle}" x:Name="btnCancel" Click="BtnCancel_Click" />
-                    <Button Grid.Column="4" Content="SAVE" Height="35" Width="120" FontFamily="{StaticResource OSSemiBold}" 
-                        Style="{DynamicResource SaveButtonStyle}" x:Name="btnLogin" Click="BtnLogin_Click" VerticalAlignment="Top"/>
+                    <Button Content="OK" Grid.Column="0" Height="42" MinWidth="150" Padding="14,0"
+                        Style="{DynamicResource GeneralButtonStyle}" x:Name="btnProductType" Visibility="Collapsed" Click="BtnProductType_Click"/>
+                    <Button Grid.Column="2" Content="CANCEL" Height="42" Width="130" Style="{StaticResource NdBoCancel}" x:Name="btnCancel" Click="BtnCancel_Click" />
+                    <Button Grid.Column="4" Content="SAVE" Height="42" Width="130" Style="{StaticResource NdBoSave}" x:Name="btnLogin" Click="BtnLogin_Click" VerticalAlignment="Center"/>
                 </Grid>
             </Grid>
 
             <UniformGrid Columns="6" >
                 <FrameworkElement x:Name="c1"/>
             </UniformGrid>
-            <TabControl Style="{DynamicResource OuterPOSTabControlStyle}" x:Name="tcProduct" Grid.Row="2" MouseLeftButtonUp="TcProduct_MouseLeftButtonUp">
-                <TabItem  Width="{Binding ElementName=c1, Path=ActualWidth}" x:Name="tpGeneral"
+            <TabControl Style="{DynamicResource OuterPOSTabControlStyle}" x:Name="tcProduct" Grid.Row="2" Margin="16,10,16,12" MouseLeftButtonUp="TcProduct_MouseLeftButtonUp">
+                <TabItem  x:Name="tpGeneral"
                          Style="{DynamicResource OuterPOSTabItemStyle}"  PreviewMouseLeftButtonUp="TpGeneral_PreviewMouseLeftButtonUp">
                     <TabItem.Header>
                         <TextBlock Text="General Details" Style="{DynamicResource TabItemText}"></TextBlock>
@@ -614,7 +738,7 @@ xmlns:dxg="http://schemas.devexpress.com/winfx/2008/xaml/grid"
 
                     </Grid>
                 </TabItem>
-                <TabItem  Width="{Binding ElementName=c1, Path=ActualWidth}" x:Name="tpOther"
+                <TabItem  x:Name="tpOther"
                          Style="{DynamicResource OuterPOSTabItemStyle}" PreviewMouseLeftButtonUp="TpOther_PreviewMouseLeftButtonUp">
                     <TabItem.Header>
                         <TextBlock Text="Other Details" Style="{DynamicResource TabItemText}"></TextBlock>
@@ -944,7 +1068,7 @@ xmlns:dxg="http://schemas.devexpress.com/winfx/2008/xaml/grid"
 
 
                 </TabItem>
-                <TabItem Width="{Binding ElementName=c1, Path=ActualWidth}" x:Name="tpVendor"
+                <TabItem x:Name="tpVendor"
                          Style="{DynamicResource OuterPOSTabItemStyle}" PreviewMouseLeftButtonUp="TpVendor_PreviewMouseLeftButtonUp">
                     <TabItem.Header>
                         <TextBlock Text="Vendor &amp; Style" Style="{DynamicResource TabItemText}"></TextBlock>
@@ -1299,7 +1423,7 @@ xmlns:dxg="http://schemas.devexpress.com/winfx/2008/xaml/grid"
 
 
                 </TabItem>
-                <TabItem Width="{Binding ElementName=c1, Path=ActualWidth}" x:Name="tpScale" Visibility="Collapsed"
+                <TabItem x:Name="tpScale" Visibility="Collapsed"
                          Style="{DynamicResource OuterPOSTabItemStyle}">
                     <TabItem.Header>
                         <TextBlock Text="Scale Details" Style="{DynamicResource TabItemText}"></TextBlock>
@@ -1337,7 +1461,7 @@ xmlns:dxg="http://schemas.devexpress.com/winfx/2008/xaml/grid"
                         </dxg:GridControl>
                     </Grid>
                 </TabItem>
-                <TabItem Width="{Binding ElementName=c1, Path=ActualWidth}" x:Name="tpRental"
+                <TabItem x:Name="tpRental"
                          Style="{DynamicResource OuterPOSTabItemStyle}" PreviewMouseLeftButtonUp="TpRental_PreviewMouseLeftButtonUp">
                     <TabItem.Header>
                         <TextBlock Text="Rental" Style="{DynamicResource TabItemText}"></TextBlock>
@@ -1582,7 +1706,7 @@ xmlns:dxg="http://schemas.devexpress.com/winfx/2008/xaml/grid"
 
                     </Grid>
                 </TabItem>
-                <TabItem  Width="{Binding ElementName=c1, Path=ActualWidth}" x:Name="tpSale"
+                <TabItem  x:Name="tpSale"
                          Style="{DynamicResource OuterPOSTabItemStyle}" PreviewMouseLeftButtonUp="TpSale_PreviewMouseLeftButtonUp">
                     <TabItem.Header>
                         <TextBlock Text="History"  FontSize="13"   Style="{DynamicResource TabItemText}"></TextBlock>
@@ -1793,7 +1917,7 @@ xmlns:dxg="http://schemas.devexpress.com/winfx/2008/xaml/grid"
                         </Grid>
                     </Grid>
                 </TabItem>
-                <TabItem Width="{Binding ElementName=c1, Path=ActualWidth}" x:Name="tpQuestion" Visibility="Collapsed"
+                <TabItem x:Name="tpQuestion" Visibility="Collapsed"
                          Style="{DynamicResource OuterPOSTabItemStyle}">
                     <TabItem.Header>
                         <TextBlock Text="Questions" Style="{DynamicResource TabItemText}"></TextBlock>
@@ -1836,7 +1960,7 @@ xmlns:dxg="http://schemas.devexpress.com/winfx/2008/xaml/grid"
                         </ListView>
                     </Grid>
                 </TabItem>
-                <TabItem  Width="130" x:Name="tpLinkedWith"
+                <TabItem  x:Name="tpLinkedWith"
                          Style="{DynamicResource OuterPOSTabItemStyle}" PreviewMouseLeftButtonUp="TpLinkedWith_PreviewMouseLeftButtonUp" Height="Auto">
                     <TabItem.Header>
                         <TextBlock Text="Sale &amp; Future Price" Style="{DynamicResource TabItemText}"></TextBlock>
@@ -2028,5 +2152,6 @@ xmlns:dxg="http://schemas.devexpress.com/winfx/2008/xaml/grid"
             </Grid>
             <Grid Background="#3D000000" Margin="-15" Grid.RowSpan="5" x:Name="blurGrid" Visibility="Collapsed"/>
         </Grid>
-    </cc:ModalWindow>
+        </Border>
+    </Grid>
 </Window>

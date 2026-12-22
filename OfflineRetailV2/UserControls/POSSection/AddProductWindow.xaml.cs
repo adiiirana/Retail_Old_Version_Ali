@@ -187,6 +187,8 @@ namespace OfflineRetailV2.UserControls.POSSection
         {
             InitializeComponent();
             ModalWindow.CloseCommand = new CommandBase(OnCloseCommandExecute);
+            // new design: rounded corners
+            dlgBody.SizeChanged += (s1, e1) => dlgBody.Clip = new System.Windows.Media.RectangleGeometry(new System.Windows.Rect(dlgBody.RenderSize), 20, 20);
         }
 
         private void OnCloseCommandExecute(object obj)
@@ -898,7 +900,7 @@ namespace OfflineRetailV2.UserControls.POSSection
 
             RegisterModule = GeneralFunctions.RegisteredModules();
 
-            btnProductType.Visibility = Visibility.Hidden;
+            btnProductType.Visibility = Visibility.Collapsed;
             PopulateVendor();
             PopulateCategory();
             DeptLookup();
@@ -1622,7 +1624,7 @@ namespace OfflineRetailV2.UserControls.POSSection
             }*/
             else
             {
-                btnProductType.Visibility = Visibility.Hidden;
+                btnProductType.Visibility = Visibility.Collapsed;
                 chkTagInInvoice.IsChecked = false;
                 chkTagInInvoice.Visibility = Visibility.Hidden;
             }
@@ -5018,4 +5020,4 @@ namespace OfflineRetailV2.UserControls.POSSection
             }
         }
     }
-}
+}
